@@ -515,6 +515,25 @@ PORT=20128 HOSTNAME=0.0.0.0 NEXT_PUBLIC_BASE_URL=http://localhost:20128 npm run 
 - 🐳 **Docker** - 一键部署
 - 🚀 **Cloudflare Workers** - 全球边缘网络
 
+### 🕸️ EasyTier 组网
+
+在控制台首页即可把运行 9Router 的机器加入 [EasyTier](https://github.com/EasyTier/EasyTier) 虚拟网络：在 **API端点 → EasyTier 组网** 一行点击 **启用 EasyTier**，填写中继服务器、网络名称和密码，网络内的其他成员就能通过 `http://<虚拟 IP>:20128` 访问这台 9Router。同一行会展示组网状态，并可随时停止组网。
+
+- 🐳 **Docker** - 镜像已内置 `easytier-core`。容器需要 TUN 设备和 `NET_ADMIN` 权限，`docker-compose.yml` 已默认配置：
+
+  ```yaml
+  cap_add:
+    - NET_ADMIN
+  devices:
+    - /dev/net/tun:/dev/net/tun
+  ```
+
+- 💻 **非 Docker** - 将 EasyTier 安装到 `PATH`（或用 `EASYTIER_CORE_PATH` / `EASYTIER_CLI_PATH` 指定路径），并允许非 root 的 9Router 进程创建 TUN 设备：
+
+  ```bash
+  sudo setcap cap_net_admin,cap_net_raw+ep "$(command -v easytier-core)"
+  ```
+
 </details>
 
 ---

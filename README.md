@@ -708,6 +708,25 @@ Seamless translation between formats:
 - 🐳 **Docker** - One-command deployment
 - 🚀 **Cloudflare Workers** - Global edge network
 
+### 🕸️ EasyTier Networking
+
+Join the machine that runs 9Router to an [EasyTier](https://github.com/EasyTier/EasyTier) virtual network right from the dashboard home page: under **API Endpoint → EasyTier Networking**, click **Enable EasyTier**, fill in the relay server, network name and password, and other members reach this 9Router at `http://<virtual-ip>:20128`. The same row shows the networking status and stops the network.
+
+- 🐳 **Docker** - `easytier-core` is bundled. The container needs the TUN device and `NET_ADMIN`; both are already set in `docker-compose.yml`:
+
+  ```yaml
+  cap_add:
+    - NET_ADMIN
+  devices:
+    - /dev/net/tun:/dev/net/tun
+  ```
+
+- 💻 **Outside Docker** - install EasyTier on your `PATH` (or point `EASYTIER_CORE_PATH` / `EASYTIER_CLI_PATH` at it) and let the unprivileged 9Router process create the TUN device:
+
+  ```bash
+  sudo setcap cap_net_admin,cap_net_raw+ep "$(command -v easytier-core)"
+  ```
+
 </details>
 
 ---

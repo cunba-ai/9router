@@ -5,6 +5,12 @@ services:
     restart: always
     ports:
       - "20128:20128"
+    # EasyTier Networking (dashboard home page) creates a TUN device inside the container.
+    # Drop these two blocks if you never use it.
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
     volumes:
       - 9router-data:/app/data
     env_file:

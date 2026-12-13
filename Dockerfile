@@ -3,6 +3,12 @@ ARG NODE_IMAGE=node:22.23.4-alpine
 ARG ALPINE_MIRROR=dl-cdn.alpinelinux.org
 ARG NPM_REGISTRY=https://registry.npmjs.org/
 ARG APP_VERSION=unknown
+# EasyTier release bundled in the runtime image (dashboard → EasyTier Networking).
+# The checksums pin 2.6.4; override them together with EASYTIER_VERSION.
+ARG EASYTIER_VERSION=2.6.4
+ARG EASYTIER_DOWNLOAD_BASE=https://github.com/EasyTier/EasyTier/releases/download
+ARG EASYTIER_CORE_SHA256=35b854e0c5853c02733870488c977200f6aa06d09c08d5dc7f9f9e150e7be8d5
+ARG EASYTIER_CLI_SHA256=8da66644ec50dcf618fccf76780991f52dfbe2939797abc0efe0ef4d4c4d3383
 
 FROM ${NODE_IMAGE} AS base
 ARG ALPINE_MIRROR
@@ -98,6 +104,29 @@ RUN mkdir -p /app/data && chown -R node:node /app && \
 RUN apk add --no-cache su-exec ffmpeg && \
   printf '#!/bin/sh\nchown -R node:node /app/data /app/data-home 2>/dev/null\nexec su-exec node "$@"\n' > /entrypoint.sh && \
   chmod +x /entrypoint.sh
+
+# File capabilities let the unprivileged `node` user create the TUN device EasyTier needs.
+# The container must run with `cap_add: [NET_ADMIN]` and `/dev/net/tun` (see
+# docker-compose.yml); NET_RAW is already part of Docker's default capability set.
+ARG EASYTIER_VERSION
+ARG EASYTIER_DOWNLOAD_BASE
+ARG EASYTIER_CORE_SHA256
+ARG EASYTIER_CLI_SHA256
+RUN apk add --no-cache libcap unzip && \
+    for attempt in 1 2 3 4 5; do \
+      wget -q -T 30 -O /tmp/easytier.zip \
+        "${EASYTIER_DOWNLOAD_BASE}/v${EASYTIER_VERSION}/easytier-linux-x86_64-v${EASYTIER_VERSION}.zip" && break; \
+      rm -f /tmp/easytier.zip; echo "easytier download attempt ${attempt} failed"; sleep $((attempt * 3)); \
+    done && \
+    test -s /tmp/easytier.zip && \
+    unzip -q /tmp/easytier.zip -d /tmp/easytier && \
+    install -m 0755 /tmp/easytier/easytier-linux-x86_64/easytier-core \
+      /tmp/easytier/easytier-linux-x86_64/easytier-cli /usr/local/bin/ && \
+    rm -rf /tmp/easytier /tmp/easytier.zip && \
+    cd /usr/local/bin && \
+    echo "${EASYTIER_CORE_SHA256}  easytier-core" | sha256sum -c - && \
+    echo "${EASYTIER_CLI_SHA256}  easytier-cli" | sha256sum -c - && \
+    setcap cap_net_admin,cap_net_raw+ep easytier-core
 
 EXPOSE 20128
 
