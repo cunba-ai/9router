@@ -16,6 +16,7 @@ import {
 import { getMitmStatus, startMitm, loadEncryptedPassword, initDbHooks, restoreToolDNS, removeAllDNSEntriesSync } from "@/mitm/manager";
 import { syncToJson as syncMitmAliasCache } from "@/lib/mitmAliasCache";
 import { killAllBridges } from "@/lib/mcp/stdioSseBridge";
+import { getEasytierManager } from "@/lib/easytier";
 
 // Inject correct paths and DB hooks into manager.js (CJS) from ESM context
 (function bootstrapMitm() {
@@ -46,6 +47,7 @@ const g = global.__appSingleton ??= {
   lastOnline: null,
   mitmStartInProgress: false,
   tunnelAutoResumed: false,
+  easytierRestored: false,
   tailscaleAutoResumed: false,
 };
 
@@ -57,12 +59,16 @@ export async function initializeApp() {
       const cleanup = () => {
         try { removeAllDNSEntriesSync(); } catch { /* best effort */ }
         try { killAllBridges(); } catch { /* best effort */ }
+        try { getEasytierManager().shutdown(); } catch { /* best effort */ }
         killCloudflared();
         process.exit();
       };
       process.on("SIGINT", cleanup);
       process.on("SIGTERM", cleanup);
-      process.on("exit", () => { try { removeAllDNSEntriesSync(); } catch { /* ignore */ } });
+      process.on("exit", () => {
+        try { removeAllDNSEntriesSync(); } catch { /* ignore */ }
+        try { getEasytierManager().shutdown(); } catch { /* ignore */ }
+      });
       g.signalHandlersRegistered = true;
     }
 
@@ -88,6 +94,16 @@ async function runHeavyStartup() {
     g.tunnelAutoResumed = true;
     console.log("[InitApp] Tunnel was enabled, auto-resuming...");
     safeRestartTunnel("startup").catch((e) => console.log("[InitApp] Tunnel resume failed:", e.message));
+  }
+
+  // Auto-resume EasyTier (once per process; the store's enabled flag decides).
+  // Fallback only: the primary trigger is src/instrumentation.js at process
+  // boot — this branch needs a rendered page (layout.js import chain), which an
+  // API-only server over the VPN never does. restoreOnBoot() is single-shot per
+  // manager instance, so whichever trigger fires first wins.
+  if (!g.easytierRestored) {
+    g.easytierRestored = true;
+    getEasytierManager().restoreOnBoot().catch((e) => console.log("[InitApp] EasyTier resume failed:", e.message));
   }
 
   // Auto-resume tailscale (once per process)

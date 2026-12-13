@@ -287,6 +287,57 @@ describe("dashboard guard local-only access", () => {
   });
 });
 
+// EasyTier joins the host to a user-supplied VPN: always protected, never local-only.
+describe("dashboard guard easytier access", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.NINEROUTER_PEER_TOKEN = PEER_TOKEN;
+    mocks.getSettings.mockResolvedValue({ requireLogin: false });
+    mocks.getConsistentMachineId.mockResolvedValue("cli-token");
+    mocks.verifyDashboardAuthToken.mockResolvedValue(false);
+  });
+
+  function requestWithCookie(pathname, token, headers = {}) {
+    const req = request(pathname, headers);
+    req.cookies = { get: (name) => (name === "auth_token" ? { value: token } : undefined) };
+    return req;
+  }
+
+  it("rejects /api/easytier/* without any token even when requireLogin is false", async () => {
+    for (const pathname of ["/api/easytier/status", "/api/easytier/start", "/api/easytier/stop", "/api/easytier/config"]) {
+      const response = await proxy(request(pathname, { host: "router.example.com" }));
+      expect(response.status).toBe(401);
+      expect(response.body.error).toBe("Unauthorized");
+    }
+  });
+
+  it("allows a valid dashboard token from a non-loopback host (usable over VPN)", async () => {
+    mocks.verifyDashboardAuthToken.mockResolvedValue(true);
+    const response = await proxy(requestWithCookie("/api/easytier/status", "jwt-token", {
+      host: "10.147.33.5:20128",
+    }));
+    expect(response).toBe(mocks.nextResponse);
+    expect(mocks.verifyDashboardAuthToken).toHaveBeenCalledWith("jwt-token");
+  });
+
+  it("allows the CLI token", async () => {
+    const response = await proxy(request("/api/easytier/start", {
+      host: "router.example.com",
+      "x-9r-cli-token": "cli-token",
+    }));
+    expect(response).toBe(mocks.nextResponse);
+  });
+
+  it("is not treated as local-only (no 403 from a remote host)", async () => {
+    mocks.verifyDashboardAuthToken.mockResolvedValue(true);
+    const response = await proxy(requestWithCookie("/api/easytier/config", "jwt-token", {
+      host: "easytier-peer:20128",
+    }));
+    expect(response).toBe(mocks.nextResponse);
+    expect(response.status).not.toBe(403);
+  });
+});
+
 describe("dashboard guard helpers", () => {
   it("extracts bearer API keys before x-api-key", () => {
     const apiRequest = request("/v1/chat/completions", {

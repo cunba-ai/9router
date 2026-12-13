@@ -15,5 +15,20 @@ export async function register() {
 
     const { startModelCatalogSync } = await import("@/lib/modelCatalog/sync.js");
     startModelCatalogSync();
+
+    // Restore EasyTier at PROCESS boot — this hook runs when the server starts,
+    // while initializeApp.js only runs once a dashboard page is rendered (via
+    // layout.js). An API-only server reachable over the virtual network would
+    // otherwise never restore an enabled network after a restart.
+    const { getEasytierManager } = await import("@/lib/easytier");
+    getEasytierManager().restoreOnBoot().catch((e) => console.log("[InitApp] EasyTier resume failed:", e.message));
+
+    // Next's own SIGTERM handler (registered first) ends in process.exit(), so
+    // page-level cleanup hooks never run: stop the child from the exit event
+    // instead — it runs synchronously on any process.exit() path. shutdown()
+    // is idempotent, so the initializeApp exit hook stays a harmless duplicate.
+    process.once("exit", () => {
+      try { getEasytierManager().shutdown(); } catch { /* best effort */ }
+    });
   }
 }

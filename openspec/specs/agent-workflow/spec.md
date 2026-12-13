@@ -133,6 +133,47 @@
 - **WHEN** 余量查询的上游请求抛出网络错误
 - **THEN** 返回带 cause 链的错误消息，交由调用方按既定刷新周期重试
 
+### Requirement: EasyTier 子进程的安全边界
+EasyTier（easytier-core）子进程 SHALL 满足以下安全边界：RPC 门户仅绑定 127.0.0.1（RPC 无鉴权，`easytier-cli node` 会回传含密钥的完整配置）；网络密钥 SHALL 经子进程环境变量（ET_NETWORK_NAME / ET_NETWORK_SECRET / ET_PEERS）传递，SHALL NOT 出现在 argv（`ps` 可见）；子进程环境变量 SHALL 为最小集合（PATH 与 ET_*），SHALL NOT 继承 9router 的 process.env；子进程输出写入 logTail / 日志前 SHALL 经密钥脱敏；状态接口 SHALL 只挑选安全字段，SHALL NOT 透传 `node.config` 原文或其他含密钥的原始 CLI 输出。errorCode 取值限于 not_installed / invalid_config / start_failed / permission_denied / start_timeout / exited / rpc_unavailable / stop_failed。enabled 网络的启动恢复 SHALL 在服务进程启动时触发（`src/instrumentation.js` 的 nodejs 分支，Next.js 服务启动钩子），SHALL NOT 依赖首次渲染面板页面（经 VPN 直连的 API-only 服务器不会渲染页面）；`initializeApp` 中的调用保留为兜底，`restoreOnBoot` SHALL 对同一管理器实例单次生效（存档 pid 在子进程存活后就是活子进程，二次触发会误杀运行中的网络）。跨 bundle 身份：Next.js 按入口分别打包服务端代码（instrumentation 与各 route 是不同的模块实例），本包内跨路由边界的错误 SHALL NOT 用 `instanceof` 判型，SHALL 用结构化判别（`name === "EasytierError"` 且 `code` 为字符串）。停止清理 SHALL 挂在进程 `exit` 事件上并在 `src/instrumentation.js` 注册：Next 自带的 SIGTERM 处理器注册在前并终结于 `process.exit()`，后注册的页面级清理钩子不会执行，而 `exit` 钩子在任何 `process.exit` 路径上都同步运行（本包 SHALL NOT 自行注册 SIGTERM/SIGINT 监听器，避免改变无其他处理器环境下的默认终止行为）。
+
+#### Scenario: 拼装启动参数与子进程环境
+- **WHEN** manager 启动 easytier-core
+- **THEN** `--rpc-portal` 绑定 127.0.0.1，密钥只存在于子进程环境变量，argv 与状态响应均不含密钥，环境变量不含 JWT_SECRET 等宿主密钥
+
+#### Scenario: 服务重启后的网络恢复
+- **WHEN** 服务器进程启动且存档配置 enabled=true
+- **THEN** `src/instrumentation.js` 在 nodejs 分支触发 `restoreOnBoot()`，无需渲染任何面板页面；instrumentation 与 initializeApp 兜底的重复触发是幂等的，且管理器已持有存活子进程时跳过孤儿清理
+
+#### Scenario: 子进程输出包含密钥
+- **WHEN** easytier-core 的 stdout/stderr 输出中出现网络密钥或 TOML 的 network_secret 配置行
+- **THEN** 写入环形缓冲（logTail，最多 40 行）前已被替换为 `***`
+
+#### Scenario: 容器缺少 NET_ADMIN 导致无法执行
+- **WHEN** spawn easytier-core 抛出 `error.code === "EPERM"`（二进制带 file capabilities 但容器未加 `cap_add NET_ADMIN`）
+- **THEN** 状态置为 `error` 且 `errorCode` 为 `permission_denied`，消息固定提示需要创建 TUN 设备的权限；其余 spawn 错误仍为 `start_failed`
+
+### Requirement: EasyTier 接口的鉴权归类
+`/api/easytier` SHALL 加入 `dashboardGuard.js` 的 `ALWAYS_PROTECTED`，SHALL NOT 加入 `LOCAL_ONLY_PATHS`（节点需经 VPN 访问本路由功能，接口必须可经 VPN 调用）；变更类接口（start / stop / config）SHALL 在携带请求体时要求 `Content-Type: application/json`，否则以 415 拒绝，防止跨源表单 CSRF。
+
+#### Scenario: 未登录但 requireLogin=false
+- **WHEN** 未携带仪表盘 JWT 与 CLI token 的请求访问 `/api/easytier/*`
+- **THEN** 返回 401，即使 `requireLogin === false`
+
+#### Scenario: 经 VPN 的合法会话
+- **WHEN** 来自非环回地址的请求携带有效仪表盘 JWT 或 CLI token
+- **THEN** 放行（不做 local-only 限制）
+
+### Requirement: EasyTier 节点形态与中继地址规范化
+EasyTier 节点 SHALL 以 `--no-listener` + `--disable-upnp` 启动（已验证：经共享中继仍可被任意成员访问），IP 采用 `--dhcp` 或静态 `--ipv4`；日志级别固定 `--console-log-level warn --file-log-level off`（INFO 会打印含密钥的完整 TOML 配置）。用户提交的中继地址 SHALL 规范化为 scheme 加 host 加端口的统一形式：缺协议头时补 `tcp://`；端口必填（1–65535）；合法 scheme 为 tcp/udp/ws/wss/wg/quic；丢弃路径/查询/哈希，大小写不敏感去重，最多 16 条。
+
+#### Scenario: 提交缺协议头的中继地址
+- **WHEN** 用户提交 `relay.example.com:1100`
+- **THEN** 规范化为 `tcp://relay.example.com:1100` 后保存并下发
+
+#### Scenario: 提交缺端口或非法 scheme 的地址
+- **WHEN** 用户提交 `tcp://host`（无端口）或 `ftp://host:1100`
+- **THEN** 校验失败并返回统一的地址格式错误消息
+
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：
   ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表

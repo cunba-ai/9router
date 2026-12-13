@@ -43,6 +43,10 @@ const ALWAYS_PROTECTED = [
   "/api/settings/database",
   "/api/version/shutdown",
   "/api/version/update",
+  // Joins the host to a user-supplied VPN: a dashboard session (or CLI token) is
+  // mandatory even when requireLogin is off. Kept out of LOCAL_ONLY_PATHS — the
+  // route must stay usable over the VPN itself.
+  "/api/easytier",
   "/api/oauth/cursor/auto-import",
   "/api/oauth/kiro/auto-import",
   "/api/oauth/zed/auto-import",
