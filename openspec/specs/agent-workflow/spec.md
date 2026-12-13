@@ -126,6 +126,13 @@
 - **WHEN** 新增的注册表条目设置了 `uiAlias`
 - **THEN** 同一取值出现在 `aliases` 中，且单测对 `id` / `alias` / `uiAlias` / `aliases` 的每一项断言 `resolveProviderAlias` 解析到该供应商
 
+### Requirement: 上游请求的网络路径
+供应商的余量/探测请求 SHALL 经 `proxyAwareFetch`（或 `open-sse/services/usage/shared.js` 的 `fetchWithTimeout`）发出；SHALL NOT 为单个供应商引入 DNS/IP 缓存、直连缓存 IP 或改用全局 `fetch` 的回退路径——这些路径会绕过连接级代理设置。
+
+#### Scenario: 上游解析或连接失败
+- **WHEN** 余量查询的上游请求抛出网络错误
+- **THEN** 返回带 cause 链的错误消息，交由调用方按既定刷新周期重试
+
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：
   ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表
