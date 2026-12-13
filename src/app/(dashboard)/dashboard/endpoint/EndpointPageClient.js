@@ -15,6 +15,7 @@ import {
 import { clientPingUrl, clientPingAny } from "./endpointPing";
 import useSettingsStore from "@/store/settingsStore";
 import EndpointRow from "./components/EndpointRow";
+import EasyTierRow from "./components/EasyTierRow";
 import StatusAlert from "./components/StatusAlert";
 import Tooltip from "./components/Tooltip";
 import SecurityWarning from "./components/SecurityWarning";
@@ -986,6 +987,8 @@ export default function APIPageClient({ machineId }) {
               </Button>
             )}
           </div>
+          {/* EasyTier Networking */}
+          <EasyTierRow />
         </div>
 
         {/* Pre-enable security gate banner */}
