@@ -787,6 +787,7 @@ async function testApiKeyConnection(connection, effectiveProxy = null) {
         return { valid, error: valid ? null : "Invalid API key" };
       }
       case "volcengine-ark":
+      case "volcengine-ark-plan":
       case "byteplus": {
         const res = await fetchWithConnectionProxy(PROVIDERS[connection.provider]?.baseUrl, {
           method: "POST",
@@ -1018,8 +1019,9 @@ case "llm7": {
         }, effectiveProxy);
         return { valid: res.ok, error: res.ok ? null : "Invalid API key", refreshed: false };
       }
-      case "bailian": {
-        // Token Plan keys only authorize inference: probe the compatible-mode model list.
+      case "bailian":
+      case "tencent-tokenhub": {
+        // Token-plan keys only authorize inference: probe the plan model list.
         const validateUrl = PROVIDERS[connection.provider]?.validateUrl;
         if (!validateUrl) return { valid: false, error: "Provider test not supported" };
         const res = await fetchWithConnectionProxy(validateUrl, {
@@ -1034,7 +1036,7 @@ case "llm7": {
           valid,
           error: valid ? null : res.status === 401 || res.status === 403
             ? "Invalid API key"
-            : `Bailian API error (${res.status})`,
+            : `Plan model list error (${res.status})`,
         };
       }
       default:

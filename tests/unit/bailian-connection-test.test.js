@@ -105,6 +105,6 @@ describe("Bailian Token Plan connection test", () => {
     const result = await testSingleConnection("bailian-connection");
 
     expect(result.valid).toBe(false);
-    expect(result.error).toBe("Bailian API error (500)");
+    expect(result.error).toBe("Plan model list error (500)");
   });
 });

@@ -34,6 +34,7 @@ import { getGoogleAiPlanUsage } from "./usage/google-ai-plan.js";
 import { getDeepRelayUsage } from "./usage/deeprelay.js";
 import { getOpenDesignUsage } from "./usage/opendesign.js";
 import { getBailianUsage } from "./usage/bailian.js";
+import { getTencentTokenhubUsage } from "./usage/tencentTokenhub.js";
 import {
   getIflowUsage,
   getOllamaUsage,
@@ -77,6 +78,9 @@ const USAGE_HANDLERS = {
   "opencode-zen": (c) => getOpenCodeZenUsage(c.apiKey || c.accessToken, c.proxyOptions),
   deepseek: (c) => getDeepseekUsage(c.apiKey, c.proxyOptions),
   bailian: (c) => getBailianUsage(c.providerSpecificData, c.proxyOptions),
+  // sk-tp- plan keys cannot read quota; the fetcher signs Tencent Cloud API 3.0
+  // calls with TENCENT_SECRET_ID/KEY (env or providerSpecificData overrides).
+  "tencent-tokenhub": (c) => getTencentTokenhubUsage(c.providerSpecificData, c.proxyOptions),
   groq: (c) => getGroqUsage(c.apiKey, c.proxyOptions),
   zed: (c) => getZedUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),
   "xiaomi-mimo": (c) => getXiaomiMimoUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),

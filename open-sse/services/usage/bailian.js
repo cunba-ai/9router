@@ -22,7 +22,7 @@
  */
 
 import crypto from "crypto";
-import { fetchWithTimeout, parseResetTime, toFiniteNumber } from "./shared.js";
+import { describeErrorChain, fetchWithTimeout, parseResetTime, toFiniteNumber } from "./shared.js";
 
 const MS_HOST = "https://modelstudio.cn-beijing.aliyuncs.com";
 const TOKEN_PATH = "/modelstudio/cli/generateAccessToken";
@@ -160,18 +160,6 @@ function getErrorCode(json) {
 
 function isTokenRejected(response, json) {
   return response.status === 401 || /NotLogined|InvalidAccessKey|expired/i.test(getErrorCode(json));
-}
-
-// "fetch failed" alone hides whether the DNS, TCP or TLS stage broke, and on which
-// host — surface the undici cause chain instead.
-function describeErrorChain(error) {
-  const chain = [];
-  let node = error;
-  while (node && chain.length < 4) {
-    chain.push(`${node.code ? `${node.code}: ` : ""}${node.message}`);
-    node = node.cause;
-  }
-  return chain.join(" <- ");
 }
 
 // ── Response parsing ────────────────────────────────────────────────────────

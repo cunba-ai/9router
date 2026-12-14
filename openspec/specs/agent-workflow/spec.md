@@ -219,6 +219,33 @@ EasyTier 节点 SHALL 以 `--no-listener` + `--disable-upnp` 启动（已验证�
 - **WHEN** 请求携带请求体但 `Content-Type` 不是 `application/json`
 - **THEN** 返回 415，开关状态不变
 
+
+### Requirement: 腾讯云 TokenHub Token Plan 供应商
+`open-sse/providers/registry/tencent-tokenhub.js` SHALL 注册腾讯云 TokenHub Token Plan 个人版（id `tencent-tokenhub`）：OpenAI 通道 `https://tokenhub.tencentmaas.com/plan/v3/chat/completions`，Anthropic 通道 `https://tokenhub.tencentmaas.com/plan/anthropic/v1/messages`，连接测试探测 `GET /plan/v3/models`（valid = `res.ok`）。推理只接受套餐订阅 key（sk-tp-）；按量付费 key 属于自定义 OpenAI 兼容节点。sk-tp- key 不能查询余量：余量 SHALL 通过腾讯云标准云 API `DescribeTokenPlanPersonalPackage`（tokenhub.tencentcloudapi.com，Version 2026-03-22，Region ap-guangzhou，TC3-HMAC-SHA256 签名）以 `ProductType=personal`（通用）与 `personal-hunyuan`（Hy）各查询一次，凭证取 `TENCENT_SECRET_ID` / `TENCENT_SECRET_KEY`（env 或 providerSpecificData 覆盖）；未购买系列按缺失处理，不得让另一系列报错。
+
+#### Scenario: sk-tp- key 推理、云 API 查余量
+- **WHEN** 连接使用 sk-tp- key 发起对话，或轮询余量
+- **THEN** 推理走 /plan/v3（OpenAI）或 /plan/anthropic（Claude）通道；余量查询以云 API 密钥 TC3 签名调用 DescribeTokenPlanPersonalPackage，不把 sk-tp- key 发往 tokenhub.tencentcloudapi.com
+
+#### Scenario: 单系列未购买
+- **WHEN** 账号只持有通用套餐（ProductType=personal-hunyuan 返回 unpurchased 等非生效状态）
+- **THEN** 只生成通用套餐的配额卡片，整体查询不报错
+
+#### Scenario: 未配置云 API 密钥
+- **WHEN** 运行环境与 providerSpecificData 均无 TENCENT_SECRET_ID / TENCENT_SECRET_KEY
+- **THEN** 余量接口返回提示消息（要求配置云 API 密钥），不发起网络请求
+
+### Requirement: 火山引擎 Ark Token Plan 供应商
+`open-sse/providers/registry/volcengine-ark-plan.js` SHALL 注册火山引擎 Ark Token Plan（id `volcengine-ark-plan`）：OpenAI 通道 `https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions`，Anthropic 通道 `https://ark.cn-beijing.volces.com/api/plan/anthropic/v1/messages`，模型列表经 models 路由抓取 `/api/plan/v3/models`，连接测试按 ark/byteplus 规则（valid = 状态码不在 {401, 403}）探测网关。Plan 网关的 key 与编码网关（api/coding，volcengine-ark）不通用，双向 401。
+
+#### Scenario: 错误网关的 key
+- **WHEN** 用 api/coding 的 key 访问 plan 网关（或反向）
+- **THEN** 连接测试返回 401 判为无效 key，提示 Invalid API key
+
+#### Scenario: 模型列表抓取
+- **WHEN** 用户在连接上刷新模型列表
+- **THEN** models 路由调用 createOpenAIModelsConfig(/api/plan/v3/models) 抓取，静态注册表列表仅作兜底
+
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：
   ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表

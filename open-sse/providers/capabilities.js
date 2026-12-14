@@ -512,6 +512,47 @@ export const PROVIDER_CAPABILITIES = {
     "poolside/laguna-xs-2.1:free":      { tools: true, reasoning: true, thinkingFormat: "nous", contextWindow: 262144, maxOutput: 32768 },
     "stealth/missingno":                { tools: true, reasoning: true, thinkingFormat: "nous", contextWindow: 262144, maxOutput: 131072 },
   },
+  // 腾讯云 TokenHub Token Plan — plan docs publish 256K context for the Hy3
+  // line (295B/21B MoE) and the OpenClaw sample uses 262144/131072 for Hy3 and
+  // 196608/32768 for the common-series models. Plan models are text-only
+  // (docs: 可用模型暂不支持图片、视频等多模态能力). Thinking is OpenAI-style
+  // reasoning tokens on the plan lanes; ids without published specs stay conservative.
+  "tencent-tokenhub": {
+    "tc-code-latest":             { reasoning: false, contextWindow: 196608, maxOutput: 32768 },
+    "glm-5.4":                    { reasoning: true, thinkingFormat: "openai", contextWindow: 202752, maxOutput: 131072 },
+    "glm-5.3":                    { reasoning: true, thinkingFormat: "openai", contextWindow: 202752, maxOutput: 131072 },
+    "glm-5.3-flash":              { reasoning: true, thinkingFormat: "openai", contextWindow: 202752, maxOutput: 131072 },
+    "glm-5.2":                    { reasoning: true, thinkingFormat: "openai", contextWindow: 202752, maxOutput: 131072 },
+    "kimi-k3.1-pro":              { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 32768 },
+    "kimi-k3":                    { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 32768 },
+    "minimax-m4":                 { reasoning: true, thinkingFormat: "openai", contextWindow: 196608, maxOutput: 32768 },
+    "minimax-m3.1-flash":         { reasoning: true, thinkingFormat: "openai", contextWindow: 196608, maxOutput: 32768 },
+    "minimax-m3":                 { reasoning: true, thinkingFormat: "openai", contextWindow: 196608, maxOutput: 32768 },
+    "mimo-v2.6-flash":            { reasoning: false, contextWindow: 196608, maxOutput: 32768 },
+    "deepseek-v4.1-flash-1017":   { reasoning: true, thinkingFormat: "deepseek", thinkingEffortSupported: true, contextWindow: 1000000, maxOutput: 393216 },
+    "deepseek-v4-pro-0813":       { reasoning: true, thinkingFormat: "deepseek", thinkingEffortSupported: true, contextWindow: 1000000, maxOutput: 393216 },
+    "step-5":                     { reasoning: true, thinkingFormat: "openai", contextWindow: 196608, maxOutput: 32768 },
+    "hy4":                        { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 131072 },
+    "hy4-flash":                  { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 131072 },
+    "hy3":                        { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 131072 },
+    "hy3-preview":                { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 131072 },
+    "hy3-202608":                 { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 131072 },
+  },
+  // Volcengine Ark Token Plan — plan gateway, same model families as the coding
+  // gateway. The coding gateway has no explicit capability table (its ids resolve
+  // through pattern heuristics), so these are the plan gateway’s own conservative
+  // per-id specs; no vision flags are published for these ids.
+  "volcengine-ark-plan": {
+    "Doubao-Seed-2.0-Code": { reasoning: true, contextWindow: 196608, maxOutput: 32768 },
+    "Doubao-Seed-2.0-pro":  { reasoning: true, contextWindow: 256000, maxOutput: 32768 },
+    "Doubao-Seed-2.0-lite": { reasoning: true, contextWindow: 128000, maxOutput: 32768 },
+    "Doubao-Seed-Code":     { reasoning: true, contextWindow: 196608, maxOutput: 32768 },
+    "DeepSeek-V4-Flash":    { reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 393216 },
+    "DeepSeek-V4-Pro":      { reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 393216 },
+    "GLM-5.1":              { reasoning: true, thinkingFormat: "openai", contextWindow: 202752, maxOutput: 131072 },
+    "MiniMax-M2.7":         { reasoning: true, thinkingFormat: "claude-adaptive", thinkingCanDisable: false, contextWindow: 200000, maxOutput: 128000 },
+    "Kimi-K2.6":            { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 32768 },
+  },
 };
 
 // Qoder model capability table. The model ids are opaque (`dmodel`, `kmodel`,

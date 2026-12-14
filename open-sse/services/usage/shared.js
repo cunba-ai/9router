@@ -59,6 +59,18 @@ export function normalizeCloudCodeProjectId(project) {
   return null;
 }
 
+// "fetch failed" alone hides whether the DNS, TCP or TLS stage broke, and on which
+// host — surface the undici cause chain instead.
+export function describeErrorChain(error) {
+  const chain = [];
+  let node = error;
+  while (node && chain.length < 4) {
+    chain.push(`${node.code ? `${node.code}: ` : ""}${node.message}`);
+    node = node.cause;
+  }
+  return chain.join(" <- ");
+}
+
 export async function fetchWithTimeout(url, opts, ms = 10000, proxyOptions = null) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), ms);
