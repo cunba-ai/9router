@@ -1478,6 +1478,16 @@ export default function ProviderDetailPage() {
             <p className="text-text-muted">
               {connections.length} connection{connections.length === 1 ? "" : "s"}
             </p>
+            {(providerInfo.baseUrl || providerAlias) && (
+              <p className="break-all text-xs text-text-muted">
+                {providerAlias && (
+                  <>
+                    <span className="font-medium text-text-main">{providerAlias}/</span> ·{" "}
+                  </>
+                )}
+                {providerInfo.baseUrl && <span className="break-all">{providerInfo.baseUrl}</span>}
+              </p>
+            )}
           </div>
         </div>
       </div>
