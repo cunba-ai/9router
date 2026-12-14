@@ -35,6 +35,7 @@ import { getDeepRelayUsage } from "./usage/deeprelay.js";
 import { getOpenDesignUsage } from "./usage/opendesign.js";
 import { getBailianUsage } from "./usage/bailian.js";
 import { getTencentTokenhubUsage } from "./usage/tencentTokenhub.js";
+import { getVolcengineArkPlanUsage } from "./usage/volcengineArkPlan.js";
 import {
   getIflowUsage,
   getOllamaUsage,
@@ -81,6 +82,10 @@ const USAGE_HANDLERS = {
   // sk-tp- plan keys cannot read quota; the fetcher signs Tencent Cloud API 3.0
   // calls with TENCENT_SECRET_ID/KEY (env or providerSpecificData overrides).
   "tencent-tokenhub": (c) => getTencentTokenhubUsage(c.providerSpecificData, c.proxyOptions),
+  // sk-ark- plan keys cannot read quota; the fetcher signs Volcengine V4
+  // GetAFPUsage calls with VOLCENGINE_ACCESS_KEY_ID/SECRET_KEY (IAM AK/SK,
+  // env or providerSpecificData overrides).
+  "volcengine-ark-plan": (c) => getVolcengineArkPlanUsage(c.providerSpecificData, c.proxyOptions),
   groq: (c) => getGroqUsage(c.apiKey, c.proxyOptions),
   zed: (c) => getZedUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),
   "xiaomi-mimo": (c) => getXiaomiMimoUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),

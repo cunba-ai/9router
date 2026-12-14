@@ -236,7 +236,7 @@ EasyTier 节点 SHALL 以 `--no-listener` + `--disable-upnp` 启动（已验证�
 - **THEN** 余量接口返回提示消息（要求配置云 API 密钥），不发起网络请求
 
 ### Requirement: 火山引擎 Ark Token Plan 供应商
-`open-sse/providers/registry/volcengine-ark-plan.js` SHALL 注册火山引擎 Ark Token Plan（id `volcengine-ark-plan`）：OpenAI 通道 `https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions`，Anthropic 通道 `https://ark.cn-beijing.volces.com/api/plan/anthropic/v1/messages`，模型列表经 models 路由抓取 `/api/plan/v3/models`，连接测试按 ark/byteplus 规则（valid = 状态码不在 {401, 403}）探测网关。Plan 网关的 key 与编码网关（api/coding，volcengine-ark）不通用，双向 401。
+`open-sse/providers/registry/volcengine-ark-plan.js` SHALL 注册火山引擎 Ark Token Plan（id `volcengine-ark-plan`）：OpenAI 通道 `https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions`，Anthropic 通道 `https://ark.cn-beijing.volces.com/api/plan/anthropic/v1/messages`，模型列表经 models 路由抓取 `/api/plan/v3/models`，连接测试按 ark/byteplus 规则（valid = 状态码不在 {401, 403}）探测网关。Plan 网关的 key 与编码网关（api/coding，volcengine-ark）不通用，双向 401。余量查询：features.usage + services/usage/volcengineArkPlan.js 对控制面 `POST https://ark.cn-beijing.volcengineapi.com/?Action=GetAFPUsage&Version=2024-01-01` 以火山引擎 V4（HMAC-SHA256）签名调用，仅支持 IAM Access Key 鉴权（VOLCENGINE_ACCESS_KEY_ID / VOLCENGINE_ACCESS_SECRET_KEY 或连接级 accessKeyId / accessSecretKey）——推理用的 ARK API Key 无法读取余量。返回 PlanType 与 AFPFiveHour / AFPDaily / AFPWeekly / AFPMonthly 四个滚动窗口（Quota/Used 为 AFP 绝对值字符串，时间戳为 epoch 毫秒）；Quota=0 表示该窗口不适用（静默跳过，不渲染 0% 卡片）；与 Ark 控制台及参考实现一致，仅展示 5 小时 / 本周 / 本月窗口，AFPDaily（视觉/语音模型的独立日额度线）不展示。
 
 #### Scenario: 错误网关的 key
 - **WHEN** 用 api/coding 的 key 访问 plan 网关（或反向）
@@ -245,6 +245,10 @@ EasyTier 节点 SHALL 以 `--no-listener` + `--disable-upnp` 启动（已验证�
 #### Scenario: 模型列表抓取
 - **WHEN** 用户在连接上刷新模型列表
 - **THEN** models 路由调用 createOpenAIModelsConfig(/api/plan/v3/models) 抓取，静态注册表列表仅作兜底
+
+#### Scenario: AK/SK 查余量、窗口语义
+- **WHEN** 轮询 volcengine-ark-plan 余量
+- **THEN** 以 IAM AK/SK V4 签名调用 GetAFPUsage（SK 可能以 base64 padding "==" 结尾，须整体读取）；生成 5 小时 / 本周 / 本月三张卡片，Quota=0 的窗口跳过，AFPDaily 不生成卡片；未配置 AK/SK 时返回提示消息且不发起请求（ARK API Key 查不了余量）
 
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：

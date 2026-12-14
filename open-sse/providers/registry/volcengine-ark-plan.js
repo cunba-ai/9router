@@ -37,6 +37,13 @@ export default {
   authModes: [
     "apikey",
   ],
+  // Quota polling: features.usage + services/usage/volcengineArkPlan.js
+  // (Volcengine OpenTOP GetAFPUsage, signed with IAM AK/SK — the plan's
+  // ARK API key itself cannot read quota).
+  features: {
+    usage: true,
+    usageApikey: true,
+  },
   transport: {
     baseUrl: "https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions",
     validateUrl: "https://ark.cn-beijing.volces.com/api/plan/v3/models",

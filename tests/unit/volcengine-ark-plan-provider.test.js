@@ -40,8 +40,9 @@ describe("Volcengine Ark Token Plan provider", () => {
     expect(resolveProviderAlias("arkp")).toBe("volcengine-ark-plan");
   });
 
-  it("does not opt into the quota tracker (no public plan quota API)", () => {
-    expect(entry.features?.usage).toBeFalsy();
+  it("opts into the quota tracker via the AK/SK GetAFPUsage fetcher", () => {
+    expect(entry.features?.usage).toBe(true);
+    expect(entry.features?.usageApikey).toBe(true);
   });
 
   it("serves the same model families as the coding gateway", () => {
