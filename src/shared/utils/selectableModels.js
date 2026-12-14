@@ -17,8 +17,10 @@ import {
   isOpenAICompatibleProvider,
   isAnthropicCompatibleProvider,
   getProviderAlias,
+  resolveProviderId,
 } from "@/shared/constants/providers";
 import { getDeactivatedProviderIds } from "@/shared/utils/connectionStatus";
+import { isProviderInDisabledSet } from "@/shared/utils/disabledProviders";
 
 // Provider order: OAuth first, then Free Tier, then API Key (matches dashboard/providers)
 export const PROVIDER_ORDER = [
@@ -128,6 +130,7 @@ const asArray = (value) => (Array.isArray(value) ? value : []);
  * @param {Array}  [input.customModels]   Rows from /api/models/custom
  * @param {object} [input.disabledModels] alias -> [modelId]
  * @param {object} [input.liveModels]     { cursor: [], cline: [], clinepass: [], zed: [] }
+ * @param {string[]} [input.disabledProviders] Canonical ids switched off by the operator (from /api/providers)
  * @returns {Object<string, {name: string, alias: string, color: string, models: Array}>}
  */
 export function buildModelGroups({
@@ -140,6 +143,7 @@ export function buildModelGroups({
   disabledModels = {},
   liveModels = {},
   providers = ALL_PROVIDERS,
+  disabledProviders = [],
 } = {}) {
   const filteredActiveProviders = asArray(connections);
   const effectiveConnections = asArray(allConnections ?? connections);
@@ -151,6 +155,10 @@ export function buildModelGroups({
   // Paused providers (every connection of theirs is inactive) drop out; providers
   // with no connection row at all stay, e.g. keyless local endpoints.
   const deactivatedProviderIds = getDeactivatedProviderIds(effectiveConnections);
+  // Providers switched off by the operator. Either side may be spelled as an
+  // alias, so the shared comparison resolves both to the canonical id.
+  const switchedOff = asArray(disabledProviders);
+  const isSwitchedOff = (idOrAlias) => isProviderInDisabledSet(switchedOff, idOrAlias, resolveProviderId);
   const live = liveModels || {};
 
   const groups = {};
@@ -190,7 +198,7 @@ export function buildModelGroups({
     ...activeConnectionIds,  // Only connected providers
     ...noAuthIds,            // No-auth providers (kind-filtered)
     ...compatibleNodeIds,    // Compatible nodes with user-added models
-  ].filter((id) => !deactivatedProviderIds.has(id)));
+  ].filter((id) => !deactivatedProviderIds.has(id) && !isSwitchedOff(id)));
 
   // Sort by PROVIDER_ORDER
   const sortedProviderIds = [...providerIdsToShow].sort((a, b) => {

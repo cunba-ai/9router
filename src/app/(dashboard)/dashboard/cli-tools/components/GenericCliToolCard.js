@@ -284,6 +284,8 @@ export default function GenericCliToolCard({
       modelAliases: aliasData?.aliases || {},
       customModels: customData?.models || [],
       disabledModels: disabledData?.disabled || {},
+      // Providers switched off by the operator are not routable, so they are not offered.
+      disabledProviders: providersData?.disabledProviders || [],
       liveModels,
     });
 

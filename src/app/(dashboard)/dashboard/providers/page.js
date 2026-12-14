@@ -106,6 +106,9 @@ export default function ProvidersPage() {
   const [showAddAnthropicCompatibleModal, setShowAddAnthropicCompatibleModal] =
     useState(false);
   const [testingMode, setTestingMode] = useState(null);
+  // Built-in providers the operator switched off (canonical ids), as published by
+  // /api/providers next to the connections.
+  const [disabledProviders, setDisabledProviders] = useState([]);
   const [testResults, setTestResults] = useState(null);
   const statusFilter = useHeaderFilterStore((s) => s.value);
   const registerFilter = useHeaderFilterStore((s) => s.register);
@@ -166,8 +169,14 @@ export default function ProvidersPage() {
         ]);
         const connectionsData = await connectionsRes.json();
         const nodesData = await nodesRes.json();
-        if (connectionsRes.ok)
+        if (connectionsRes.ok) {
           setConnections(connectionsData.connections || []);
+          setDisabledProviders(
+            Array.isArray(connectionsData.disabledProviders)
+              ? connectionsData.disabledProviders
+              : [],
+          );
+        }
         if (nodesRes.ok) setProviderNodes(nodesData.nodes || []);
       } catch (error) {
         console.log("Error fetching data:", error);
@@ -244,6 +253,42 @@ export default function ProvidersPage() {
         }),
       ),
     );
+  };
+
+  const isProviderSwitchedOff = (providerId) => disabledProviders.includes(providerId);
+
+  // Writes the operator switch: the corner toggle of a card without connections.
+  // `nextEnabled` is what Toggle's onChange reports (the new checked state).
+  const handleProviderSwitch = async (providerId, nextEnabled) => {
+    const disabled = !nextEnabled;
+    // Optimistic by one toggle; the rollback below edits the LATEST state
+    // functionally, so an overlapping click's optimistic entry survives.
+    setDisabledProviders((prev) => {
+      const next = new Set(prev);
+      if (disabled) next.add(providerId);
+      else next.delete(providerId);
+      return [...next].sort();
+    });
+    try {
+      const res = await fetch("/api/providers/disabled", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: providerId, disabled }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `Request failed: ${res.status}`);
+      }
+      if (Array.isArray(data.disabled)) setDisabledProviders(data.disabled);
+    } catch (error) {
+      // Undo exactly this toggle on the latest state: an overlapping click's
+      // optimistic entry is left alone.
+      setDisabledProviders((prev) => {
+        const without = prev.filter((id) => id !== providerId);
+        return (disabled ? without : [...without, providerId].sort());
+      });
+      notify.error(error.message || "Network request failed");
+    }
   };
 
   const handleBatchTest = async (mode, providerId = null) => {
@@ -503,6 +548,8 @@ export default function ProvidersPage() {
               <ProviderCard
                 key={key}
                 providerId={key}
+                switchedOff={isProviderSwitchedOff(key)}
+                onSwitch={(next) => handleProviderSwitch(key, next)}
                 provider={info}
                 stats={getProviderStats(key, authTypes)}
                 authType="oauth"
@@ -544,6 +591,8 @@ export default function ProvidersPage() {
               <ProviderCard
                 key={key}
                 providerId={key}
+                switchedOff={isProviderSwitchedOff(key)}
+                onSwitch={(next) => handleProviderSwitch(key, next)}
                 provider={info}
                 stats={getProviderStats(key, freeAuthTypes)}
                 authType="free"
@@ -559,6 +608,8 @@ export default function ProvidersPage() {
               <ApiKeyProviderCard
                 key={key}
                 providerId={key}
+                switchedOff={isProviderSwitchedOff(key)}
+                onSwitch={(next) => handleProviderSwitch(key, next)}
                 provider={info}
                 stats={getProviderStats(key, freeAuthTypes)}
                 authType={Array.isArray(freeAuthTypes) ? (freeAuthTypes[0] ?? "apikey") : freeAuthTypes}
@@ -596,6 +647,8 @@ export default function ProvidersPage() {
             <ApiKeyProviderCard
               key={key}
               providerId={key}
+              switchedOff={isProviderSwitchedOff(key)}
+              onSwitch={(next) => handleProviderSwitch(key, next)}
               provider={info}
               stats={getProviderStats(key, "apikey")}
               authType="apikey"
@@ -606,6 +659,8 @@ export default function ProvidersPage() {
             <ApiKeyProviderCard
               key={key}
               providerId={key}
+              switchedOff={isProviderSwitchedOff(key)}
+              onSwitch={(next) => handleProviderSwitch(key, next)}
               provider={info}
               stats={getProviderStats(key, "cookie")}
               authType="cookie"
@@ -656,8 +711,10 @@ export default function ProvidersPage() {
   );
 }
 
-function ProviderCard({ providerId, provider, stats, authType, onToggle }) {
+function ProviderCard({ providerId, provider, stats, authType, onToggle, switchedOff, onSwitch }) {
   const { connected, error, errorCode, errorTime, allDisabled } = stats;
+  // Off when every connection is paused, or when the operator switched the provider off.
+  const off = allDisabled || !!switchedOff;
   const isNoAuth = !!provider.noAuth;
 
   const dotColors = {
@@ -678,7 +735,7 @@ function ProviderCard({ providerId, provider, stats, authType, onToggle }) {
       <Link href={`/dashboard/providers/${providerId}`} className="block">
       <Card
         padding="xs"
-        className={`h-full hover:bg-black/[0.01] dark:hover:bg-white/[0.01] transition-colors cursor-pointer ${allDisabled ? "opacity-50" : ""}`}
+        className={`h-full hover:bg-black/[0.01] dark:hover:bg-white/[0.01] transition-colors cursor-pointer ${off ? "opacity-50" : ""}`}
       >
         <div className="flex min-w-0 items-center justify-between gap-3 pr-12">
           <div className="flex min-w-0 items-center gap-3">
@@ -702,7 +759,7 @@ function ProviderCard({ providerId, provider, stats, authType, onToggle }) {
             <div className="min-w-0">
               <h3 className="truncate font-semibold">{provider.name}</h3>
               <div className="flex min-w-0 items-center gap-1.5 text-xs flex-wrap">
-                {allDisabled ? (
+                {off ? (
                   <Badge variant="default" size="sm">
                     <span className="flex items-center gap-1">
                       <span className="material-symbols-outlined text-[12px]">
@@ -727,13 +784,13 @@ function ProviderCard({ providerId, provider, stats, authType, onToggle }) {
         </div>
       </Card>
       </Link>
-      {stats.total > 0 && (
+      {(stats.total > 0 || isNoAuth) && (
         <div className="absolute right-3 top-1/2 z-10 -translate-y-1/2 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
           <Toggle
             size="sm"
-            checked={!allDisabled}
-            onChange={(next) => onToggle?.(next)}
-            title={allDisabled ? "Enable provider" : "Disable provider"}
+            checked={!off}
+            onChange={(next) => (switchedOff || stats.total === 0 ? onSwitch?.(next) : onToggle?.(next))}
+            title={off ? "Enable provider" : "Disable provider"}
           />
         </div>
       )}
@@ -757,6 +814,8 @@ ProviderCard.propTypes = {
   }).isRequired,
   authType: PropTypes.string,
   onToggle: PropTypes.func,
+  switchedOff: PropTypes.bool,
+  onSwitch: PropTypes.func,
 };
 
 function ApiKeyProviderCard({
@@ -765,8 +824,17 @@ function ApiKeyProviderCard({
   stats,
   authType,
   onToggle,
+  switchedOff,
+  onSwitch,
 }) {
   const { connected, error, errorCode, errorTime, allDisabled } = stats;
+  // Off when every connection is paused, or when the operator switched the provider off.
+  const off = allDisabled || !!switchedOff;
+  // A built-in provider that needs no credentials (served through a virtual
+  // connection) has no connection rows, so stats.total is always 0. Compatible
+  // nodes never carry noAuth (this page builds them with five fields), so this is
+  // exactly the "built-in provider without connections" case.
+  const isNoAuth = !!provider.noAuth;
   const isCompatible = providerId.startsWith(OPENAI_COMPATIBLE_PREFIX);
   const isAnthropicCompatible = providerId.startsWith(
     ANTHROPIC_COMPATIBLE_PREFIX,
@@ -799,7 +867,7 @@ function ApiKeyProviderCard({
       <Link href={`/dashboard/providers/${providerId}`} className="block">
       <Card
         padding="xs"
-        className={`h-full hover:bg-black/[0.01] dark:hover:bg-white/[0.01] transition-colors cursor-pointer ${allDisabled ? "opacity-50" : ""}`}
+        className={`h-full hover:bg-black/[0.01] dark:hover:bg-white/[0.01] transition-colors cursor-pointer ${off ? "opacity-50" : ""}`}
       >
         <div className="flex min-w-0 items-center justify-between gap-3 pr-12">
           <div className="flex min-w-0 items-center gap-3">
@@ -823,7 +891,7 @@ function ApiKeyProviderCard({
             <div className="min-w-0">
               <h3 className="truncate font-semibold">{provider.name}</h3>
               <div className="flex min-w-0 items-center gap-1.5 text-xs flex-wrap">
-                {allDisabled ? (
+                {off ? (
                   <Badge variant="default" size="sm">
                     <span className="flex items-center gap-1">
                       <span className="material-symbols-outlined text-[12px]">
@@ -858,13 +926,13 @@ function ApiKeyProviderCard({
         </div>
       </Card>
       </Link>
-      {stats.total > 0 && (
+      {(stats.total > 0 || isNoAuth) && (
         <div className="absolute right-3 top-1/2 z-10 -translate-y-1/2 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
           <Toggle
             size="sm"
-            checked={!allDisabled}
-            onChange={(next) => onToggle?.(next)}
-            title={allDisabled ? "Enable provider" : "Disable provider"}
+            checked={!off}
+            onChange={(next) => (switchedOff || stats.total === 0 ? onSwitch?.(next) : onToggle?.(next))}
+            title={off ? "Enable provider" : "Disable provider"}
           />
         </div>
       )}
@@ -889,6 +957,8 @@ ApiKeyProviderCard.propTypes = {
   }).isRequired,
   authType: PropTypes.string,
   onToggle: PropTypes.func,
+  switchedOff: PropTypes.bool,
+  onSwitch: PropTypes.func,
 };
 
 function ProviderTestResultsView({ results }) {
