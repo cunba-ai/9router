@@ -21,7 +21,7 @@ describe("Volcengine Ark Token Plan provider", () => {
     expect(PROVIDERS["volcengine-ark-plan"].baseUrl).toBe(`${host}/api/plan/v3/chat/completions`);
     expect(PROVIDERS["volcengine-ark-plan"].validateUrl).toBe(`${host}/api/plan/v3/models`);
     expect(PROVIDERS["volcengine-ark-plan"].transports.find((t) => t.format === "claude").baseUrl).toBe(
-      `${host}/api/plan/anthropic/v1/messages`,
+      `${host}/api/plan/v1/messages`,
     );
     // Same family as volcengine-ark but a distinct gateway — the path prefixes
     // must not collapse into each other.

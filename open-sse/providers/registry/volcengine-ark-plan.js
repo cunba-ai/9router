@@ -56,9 +56,12 @@ export default {
     },
     {
       format: "claude",
-      baseUrl: "https://ark.cn-beijing.volces.com/api/plan/anthropic/v1/messages",
+      // The plan gateway's Anthropic lane lives at /api/plan/v1/messages (NOT
+      // /api/plan/anthropic/... like TokenHub) and authenticates with the same
+      // Bearer header as the OpenAI lane - x-api-key answers 401 here (live-probed).
+      baseUrl: "https://ark.cn-beijing.volces.com/api/plan/v1/messages",
       headers: { ...CLAUDE_API_HEADERS },
-      auth: { combined: true, header: "x-api-key", scheme: "raw", anthropicVersion: true },
+      auth: { combined: true, header: "Authorization", scheme: "bearer", anthropicVersion: true },
       thinkingFormat: "claude-adaptive",
     },
   ],
