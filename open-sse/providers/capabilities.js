@@ -543,15 +543,14 @@ export const PROVIDER_CAPABILITIES = {
   // through pattern heuristics), so these are the plan gateway’s own conservative
   // per-id specs; no vision flags are published for these ids.
   "volcengine-ark-plan": {
-    "Doubao-Seed-2.0-Code": { reasoning: true, contextWindow: 196608, maxOutput: 32768 },
-    "Doubao-Seed-2.0-pro":  { reasoning: true, contextWindow: 256000, maxOutput: 32768 },
-    "Doubao-Seed-2.0-lite": { reasoning: true, contextWindow: 128000, maxOutput: 32768 },
-    "Doubao-Seed-Code":     { reasoning: true, contextWindow: 196608, maxOutput: 32768 },
-    "DeepSeek-V4-Flash":    { reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 393216 },
-    "DeepSeek-V4-Pro":      { reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 393216 },
-    "GLM-5.1":              { reasoning: true, thinkingFormat: "openai", contextWindow: 202752, maxOutput: 131072 },
-    "MiniMax-M2.7":         { reasoning: true, thinkingFormat: "claude-adaptive", thinkingCanDisable: false, contextWindow: 200000, maxOutput: 128000 },
-    "Kimi-K2.6":            { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 32768 },
+    // Live-probed supported set; the coding-gateway ids (GLM-5.1, MiniMax-M2.7,
+    // Doubao-Seed-2.0-*) answer UnsupportedModel on the plan gateway.
+    "doubao-seed-evolving":  { reasoning: true, thinkingFormat: "doubao", contextWindow: 256000, maxOutput: 32768 },
+    "doubao-seed-2.1-pro":   { reasoning: true, thinkingFormat: "doubao", contextWindow: 256000, maxOutput: 32768 },
+    "doubao-seed-2.1-lite":  { reasoning: true, thinkingFormat: "doubao", contextWindow: 256000, maxOutput: 32768 },
+    "DeepSeek-V4-Flash":     { reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 393216 },
+    "DeepSeek-V4-Pro":       { reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 393216 },
+    "Kimi-K2.6":             { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 32768 },
   },
 };
 

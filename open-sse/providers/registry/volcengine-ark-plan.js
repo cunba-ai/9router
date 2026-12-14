@@ -9,7 +9,6 @@
 // (same as bailian's "bl") — otherwise `<uiAlias>/<model>` requests reach the
 // executor with the bare uiAlias, miss PROVIDERS, and fall back to openai.
 import { CLAUDE_API_HEADERS } from "../shared.js";
-import ark from "./volcengine-ark.js";
 
 export default {
   id: "volcengine-ark-plan",
@@ -63,7 +62,17 @@ export default {
       thinkingFormat: "claude-adaptive",
     },
   ],
-  // The plan gateway serves the same model families as the coding gateway;
-  // the list is imported so the two gateways cannot drift apart.
-  models: ark.models,
+  // The plan gateway has NO model-list endpoint (GET /api/plan/v3/models answers
+  // 401 even with a valid plan key), so this list is the live-probed supported set
+  // (2026-12-14, each id POSTed to the plan chat endpoint with a real plan key).
+  // It is intentionally NOT ark.models: the coding gateway serves a different set
+  // (GLM-5.1 / MiniMax-M2.7 / Doubao-Seed-2.0-* are UnsupportedModel here).
+  models: [
+    { id: "doubao-seed-evolving", name: "Doubao Seed Evolving" },
+    { id: "doubao-seed-2.1-pro", name: "Doubao Seed 2.1 Pro" },
+    { id: "doubao-seed-2.1-lite", name: "Doubao Seed 2.1 Lite" },
+    { id: "DeepSeek-V4-Flash", name: "DeepSeek V4 Flash" },
+    { id: "DeepSeek-V4-Pro", name: "DeepSeek V4 Pro" },
+    { id: "Kimi-K2.6", name: "Kimi K2.6" },
+  ],
 };

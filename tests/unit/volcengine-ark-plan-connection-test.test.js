@@ -76,7 +76,8 @@ describe("Volcengine Ark Token Plan connection test", () => {
     expect(url).toBe(CHAT_URL);
     expect(options.method).toBe("POST");
     expect(options.headers.Authorization).toBe("Bearer ark-plan-key");
-    expect(JSON.parse(options.body).model).toBe("Doubao-Seed-2.0-Code");
+    // getDefaultModel resolves to the first entry of the live-probed plan list.
+    expect(JSON.parse(options.body).model).toBe("doubao-seed-evolving");
     expect(mocks.updateProviderConnection).toHaveBeenCalledWith(
       "ark-plan-connection",
       expect.objectContaining({ testStatus: "active", lastError: null }),

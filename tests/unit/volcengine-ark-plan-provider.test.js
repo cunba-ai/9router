@@ -45,16 +45,20 @@ describe("Volcengine Ark Token Plan provider", () => {
     expect(entry.features?.usageApikey).toBe(true);
   });
 
-  it("serves the same model families as the coding gateway", () => {
+  it("serves the live-probed plan model set (different from the coding gateway)", () => {
     const planIds = (PROVIDER_MODELS["volcengine-ark-plan"] || []).map((m) => m.id);
     const arkIds = (PROVIDER_MODELS["volcengine-ark"] || []).map((m) => m.id);
-    expect(planIds).toEqual(arkIds);
-    expect(planIds).toEqual(expect.arrayContaining([
-      "Doubao-Seed-2.0-Code",
+    // Live-probed 2026-12-14: GLM-5.1 / MiniMax-M2.7 / Doubao-Seed-2.0-* answer
+    // UnsupportedModel on the plan gateway, so the sets diverge on purpose.
+    expect(planIds).not.toEqual(arkIds);
+    expect(planIds).toEqual([
+      "doubao-seed-evolving",
+      "doubao-seed-2.1-pro",
+      "doubao-seed-2.1-lite",
       "DeepSeek-V4-Flash",
-      "GLM-5.1",
+      "DeepSeek-V4-Pro",
       "Kimi-K2.6",
-    ]));
+    ]);
   });
 
   it("keeps every registry id unique after adding the provider", () => {
