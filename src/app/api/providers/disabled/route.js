@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSettings, updateSettings, updateSettingsWhere } from "@/lib/localDb";
+import { getSettings, updateSettingsWhere } from "@/lib/localDb";
 import { AI_PROVIDERS, resolveProviderId } from "@/shared/constants/providers";
 import { normalizeDisabledProviders } from "@/sse/services/providerSwitch.js";
 

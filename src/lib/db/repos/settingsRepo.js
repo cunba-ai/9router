@@ -135,13 +135,12 @@ export async function updateSettings(updates) {
 // and returns the new value for that key.
 export async function updateSettingsWhere(key, predicate) {
   const db = await getAdapter();
-  let nextValue;
+  let next;
   db.transaction(function () {
     const row = db.get(`SELECT data FROM settings WHERE id = 1`);
     const current = row ? parseJson(row.data, {}) : {};
     const merged = mergeWithDefaults(current);
-    nextValue = predicate(merged[key]);
-    next = { ...current, [key]: nextValue };
+    next = { ...current, [key]: predicate(merged[key]) };
     db.run(
       `INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
       [stringifyJson(next)],
