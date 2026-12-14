@@ -47,6 +47,12 @@ const ALWAYS_PROTECTED = [
   // mandatory even when requireLogin is off. Kept out of LOCAL_ONLY_PATHS — the
   // route must stay usable over the VPN itself.
   "/api/easytier",
+  // Operator switch for built-in providers: reachable over the VPN, and it
+  // changes which models the whole gateway serves (a switched-off provider is
+  // an outage for every client). A session or CLI token is mandatory even when
+  // requireLogin is off, so who may switch a provider off never depends on the
+  // login setting.
+  "/api/providers/disabled",
   "/api/oauth/cursor/auto-import",
   "/api/oauth/kiro/auto-import",
   "/api/oauth/zed/auto-import",

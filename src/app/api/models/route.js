@@ -2,18 +2,27 @@ import { NextResponse } from "next/server";
 import { getModelAliases, setModelAlias, getCustomModels } from "@/models";
 import { getDisabledModels } from "@/lib/disabledModelsDb";
 import { AI_MODELS } from "@/shared/constants/config";
-import { getProviderAlias, ALIAS_TO_ID } from "@/shared/constants/providers";
+import { getProviderAlias, ALIAS_TO_ID, AI_PROVIDERS } from "@/shared/constants/providers";
 import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
+import { getDisabledProviders, isProviderInDisabledSet } from "@/sse/services/providerSwitch.js";
 
 // GET /api/models - Get models with aliases
 export async function GET() {
   try {
     const modelAliases = await getModelAliases();
     const disabled = await getDisabledModels();
+    const disabledProviders = await getDisabledProviders();
+    // Resolved once per request: the registry has ~160 ids and the model list
+    // ~1600 rows, so each row is a Set lookup instead of an alias resolution.
+    const switchedOffIds = disabledProviders.length === 0
+      ? null
+      : new Set(Object.keys(AI_PROVIDERS).filter((id) => isProviderInDisabledSet(disabledProviders, id)));
+    const isProviderSwitchedOff = (providerOrAlias) => switchedOffIds !== null && switchedOffIds.has(ALIAS_TO_ID[providerOrAlias] || providerOrAlias);
 
     const models = AI_MODELS
       .filter((m) => {
+        if (isProviderSwitchedOff(m.provider)) return false;
         const alias = getProviderAlias(m.provider) || m.provider;
         const list = disabled[alias] || disabled[m.provider] || [];
         return !list.includes(m.model);
@@ -55,6 +64,8 @@ export async function GET() {
     const seenRouted = new Set(models.map((m) => m.routedModel));
     const customModels = (await getCustomModels()).filter((m) => {
       if (!m?.id || (m.kind || m.type || "llm") !== "llm") return false;
+      // Custom models belong to a provider through their alias (e.g. `oc` → opencode).
+      if (isProviderSwitchedOff(m.providerAlias)) return false;
       if (seenRouted.has(`${m.providerAlias}/${m.id}`)) return false;
       return !seenFull.has(`${m.providerAlias}/${m.id}`);
     });

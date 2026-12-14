@@ -11,6 +11,7 @@ import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { refreshAndUpdateCredentials } from "@/app/api/usage/[connectionId]/route.js";
 import { QUOTA_AUTOPING_CONFIG } from "@/shared/constants/config";
 import { getDuePingSlot, normalizePingSchedule } from "@/shared/services/quotaPingSchedule";
+import { isProviderInDisabledSet, normalizeDisabledProviders } from "@/shared/utils/disabledProviders.js";
 
 const C = QUOTA_AUTOPING_CONFIG;
 const CLAUDE_PING_URL = "https://api.anthropic.com/v1/messages?beta=true";
@@ -288,6 +289,9 @@ function createDefaultDeps() {
     refreshAndUpdateCredentials,
     proxyAwareFetch,
     getExecutor,
+    // Lazy: importing the provider registry at module scope would pull the whole
+    // open-sse registry into every importer of this file (test mocks break on it).
+    resolveProviderId: (...args) => import("@/shared/constants/providers.js").then((m) => m.resolveProviderId(...args)),
   };
 }
 
@@ -296,6 +300,11 @@ export async function runQuotaAutoPingTick(deps = createDefaultDeps(), state = g
   state.running = true;
   try {
     const settings = await deps.getSettings();
+    // Providers the operator switched off get no warm-up pings. Read from the
+    // same settings object as the rest of the tick (injected deps), not a second
+    // database read.
+    const rawDisabled = normalizeDisabledProviders(settings?.disabledProviders);
+    const isProviderSwitchedOff = (id) => isProviderInDisabledSet(rawDisabled, id, deps.resolveProviderId);
 
     for (const [provider, providerConfig] of Object.entries(C.providers)) {
       const handler = providerHandlers[provider];
@@ -304,6 +313,8 @@ export async function runQuotaAutoPingTick(deps = createDefaultDeps(), state = g
       const enabledMap = settings?.[providerConfig.settingsKey]?.connections || {};
       const scheduleMap = settings?.[providerConfig.settingsKey]?.schedules || {};
       if (Object.keys(enabledMap).length === 0 && Object.keys(scheduleMap).length === 0) continue;
+      // Switched-off provider: no warm-up pings (opted-in accounts included).
+      if (isProviderSwitchedOff(provider)) continue;
 
       const conns = await deps.getProviderConnections({ provider, isActive: true });
       // A schedule stands on its own: an account can run only on its slots, with the

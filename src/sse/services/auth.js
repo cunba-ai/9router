@@ -7,6 +7,7 @@ import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.
 import { getAntigravityQuotaCache, getAntigravityModelQuota } from "./antigravityQuota.js";
 import { recoverCodexRateLimitLocks } from "./codexQuotaRecovery.js";
 import { recoverClaudeRateLimitLocks, isClaudeUsageAvailable } from "./claudeQuotaRecovery.js";
+import { getDisabledProviders, isProviderInDisabledSet, isProviderDisabledResult } from "./providerSwitch.js";
 import * as log from "../utils/logger.js";
 
 // Providers whose usage endpoint can prove an upstream rate limit was reset early.
@@ -35,9 +36,13 @@ function githubMonthlyResetMs(status, errorText, provider) {
  * @param {string|null} model - Model name for per-model rate limit filtering
  * @param {object} options - Optional connection selection constraints
  * @param {string} [options.authType] - Require connections of the given authentication type
+ * @param {string[]} [options.disabledProviders] - Canonical ids the caller already read from settings;
+ *   [] means "already read, none switched off". Absent: the switch is read here (one settings read).
  */
 export async function getProviderCredentials(provider, excludeConnectionIds = null, model = null, options = {}) {
   const credentials = await selectProviderCredentials(provider, excludeConnectionIds, model, options);
+  // Switched-off provider: no recovery probe either (that is upstream traffic).
+  if (isProviderDisabledResult(credentials)) return credentials;
   const providerId = resolveProviderId(provider);
   const recoverRateLimitLocks = RATE_LIMIT_RECOVERY[providerId];
   if (!recoverRateLimitLocks) return credentials;
@@ -75,6 +80,20 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
 
     // Resolve alias to provider ID (e.g., "kc" -> "kilocode")
     const providerId = resolveProviderId(provider);
+
+    // Operator switch — checked before the no-auth injection below and before any
+    // connection lookup, so a switched-off provider selects nothing at all.
+    // A caller that already read the settings for this request passes the set in
+    // options.disabledProviders, so there is no second read (an empty array means
+    // "this request read the settings: nothing is switched off"). Every other
+    // caller reads it here: the account loops after a failed account, the
+    // ollama-search credential fallback, the smart router, Gemini native TTS.
+    // Never cached across requests — a request that arrives after the operator
+    // switched a provider off must see the new state.
+    if (isProviderInDisabledSet(options?.disabledProviders ?? await getDisabledProviders(), providerId)) {
+      log.warn("AUTH", `${providerId} is disabled by the operator`);
+      return { disabledProvider: true, provider: providerId };
+    }
 
     // Inject a virtual connection for no-auth free providers (with optional proxy pool from settings)
     if (FREE_PROVIDERS[providerId]?.noAuth) {

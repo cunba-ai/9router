@@ -57,8 +57,9 @@ it("advertises the speech model and returns MP3 using the official key and endpo
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe("audio/mpeg");
   expect(new Uint8Array(await response.arrayBuffer())).toEqual(audio);
+  // disabledProviders: the switched-off set, from the settings this request already read
   expect(getCredentials).toHaveBeenCalledWith(
-    "xai", expect.any(Set), "grok-tts", { authType: "apikey" }
+    "xai", expect.any(Set), "grok-tts", { authType: "apikey", disabledProviders: [] }
   );
   const [url, options, proxyOptions] = proxyFetch.mock.calls[0];
   expect(url).toBe("https://api.x.ai/v1/tts");

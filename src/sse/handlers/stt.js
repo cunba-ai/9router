@@ -12,6 +12,7 @@ import { AI_PROVIDERS } from "@/shared/constants/providers";
 import * as log from "../utils/logger.js";
 import { checkAndRefreshToken } from "../services/tokenRefresh.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy.js";
+import { normalizeDisabledProviders, isProviderInDisabledSet, isProviderDisabledResult, providerDisabledResponse } from "../services/providerSwitch.js";
 
 // Providers requiring credentials for STT
 const CREDENTIALED_PROVIDERS = new Set(
@@ -69,6 +70,11 @@ export async function handleStt(request) {
   const keyAccessDenied = await enforceKeyAccessResolved(await getKeyAccessContext(request), modelStr, provider, model);
   if (keyAccessDenied) return keyAccessDenied;
 
+  // Operator switch — on the final modelInfo.provider, i.e. after any alias/
+  // OAuth rewrite, and before the noAuth branch (which needs no credentials).
+  const disabledProviders = normalizeDisabledProviders(settings?.disabledProviders);
+  if (isProviderInDisabledSet(disabledProviders, provider)) return providerDisabledResponse(provider);
+
   log.info("ROUTING", `Provider: ${provider}, Model: ${model}`);
 
   const modelTransport = await resolveCustomModelTransport(provider, model);
@@ -88,8 +94,9 @@ export async function handleStt(request) {
 
   while (true) {
     let credentials = isXai
-      ? await getProviderCredentials(provider, excludeConnectionIds, model, { authType: "apikey" })
-      : await getProviderCredentials(provider, excludeConnectionIds, model);
+      ? await getProviderCredentials(provider, excludeConnectionIds, model, { authType: "apikey", disabledProviders })
+      : await getProviderCredentials(provider, excludeConnectionIds, model, { disabledProviders });
+    if (isProviderDisabledResult(credentials)) return providerDisabledResponse(provider);
 
     if (!credentials || credentials.allRateLimited) {
       if (credentials?.allRateLimited) {

@@ -25,6 +25,8 @@ import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { capabilitiesFromServiceKind, getCapabilitiesForModel, aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { getAzureDeploymentPool } from "open-sse/providers/azureDeployment.js";
+import { getDisabledProviders } from "@/sse/services/providerSwitch.js";
+import { resolveProviderId } from "@/shared/constants/providers.js";
 
 // Qoder shares one live resolver across intl (qoder) and CN (qoder-cn); the
 // credentials carry the provider id so qoderModels picks the right region's
@@ -409,8 +411,18 @@ export async function buildModelsList(kindFilter, options = {}) {
   }
   const isDisabled = (alias, modelId) => Array.isArray(disabledByAlias[alias]) && disabledByAlias[alias].includes(modelId);
 
+  // Providers the operator switched off: their models disappear from every list,
+  // including custom models registered under one of their aliases (e.g. `oc`).
+  const disabledProviders = await getDisabledProviders();
+  // Resolved once: the predicate below runs per model row, and per-entry alias
+  // resolution inside it would multiply into real time on the largest lists.
+  const disabledIds = new Set(disabledProviders.map((id) => resolveProviderId(id)));
+  const isProviderSwitchedOff = (providerOrAlias) =>
+    disabledIds.size > 0 && disabledIds.has(resolveProviderId(providerOrAlias));
+
   const activeConnectionByProvider = new Map();
   for (const conn of connections) {
+    if (isProviderSwitchedOff(conn.provider)) continue;
     if (!activeConnectionByProvider.has(conn.provider)) {
       activeConnectionByProvider.set(conn.provider, conn);
     }
@@ -418,7 +430,7 @@ export async function buildModelsList(kindFilter, options = {}) {
 
   // Include no-auth free providers (e.g. opencode) so their models are exposed in /v1/models
   for (const [id, provider] of Object.entries(FREE_PROVIDERS || {})) {
-    if (provider?.noAuth && !activeConnectionByProvider.has(id)) {
+    if (provider?.noAuth && !isProviderSwitchedOff(id) && !activeConnectionByProvider.has(id)) {
       activeConnectionByProvider.set(id, {
         id: "noauth",
         provider: id,
@@ -463,6 +475,7 @@ export async function buildModelsList(kindFilter, options = {}) {
     // DB unavailable -> return static models, filtered by per-model kind
     for (const [alias, providerModels] of Object.entries(PROVIDER_MODELS)) {
       const providerId = ALIAS_TO_PROVIDER_ID[alias] || alias;
+      if (isProviderSwitchedOff(providerId)) continue;
       if (!providerMatchesKinds(providerId, kindFilter)) continue;
       for (const model of providerModels) {
         if (!kindFilter.includes(modelKind(model))) continue;
@@ -481,7 +494,7 @@ export async function buildModelsList(kindFilter, options = {}) {
       // Custom models without active connection are LLM-only by current schema
       if (!kindFilter.includes(LLM_KIND)) continue;
       const providerAlias = customModel.providerAlias;
-      if (!providerAlias) continue;
+      if (!providerAlias || isProviderSwitchedOff(providerAlias)) continue;
 
       const modelId = String(customModel.id).trim();
       if (!modelId) continue;
@@ -585,7 +598,9 @@ export async function buildModelsList(kindFilter, options = {}) {
           // both in the default LLM list and in /v1/models/image-to-text.
           if (!kindFilter.includes(kind) && !(kind === "imageToText" && kindFilter.includes(LLM_KIND))) return false;
           const alias = m.providerAlias;
-          return alias === staticAlias || alias === outputAlias || alias === providerId;
+          // The string tests are nearly free; the resolved-id lookup is not. Cheap first.
+          if (alias !== staticAlias && alias !== outputAlias && alias !== providerId) return false;
+          return !isProviderSwitchedOff(alias);
         })
         .map((m) => {
           const modelId = String(m.id).trim();
@@ -597,6 +612,8 @@ export async function buildModelsList(kindFilter, options = {}) {
       const aliasModelIds = Object.values(modelAliases || {})
         .filter((fullModel) => {
           if (typeof fullModel !== "string" || !fullModel.includes("/")) return false;
+          // modelAliases values are "provider/model"; the prefix is an id or alias
+          if (isProviderSwitchedOff(fullModel.slice(0, fullModel.indexOf("/")))) return false;
           return (
             fullModel.startsWith(`${outputAlias}/`) ||
             fullModel.startsWith(`${staticAlias}/`) ||

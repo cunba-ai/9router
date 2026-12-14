@@ -5,6 +5,7 @@ import {
   isValidApiKey,
   markAccountUnavailable,
 } from "@/sse/services/auth.js";
+import { isProviderDisabledResult, providerDisabledResponse } from "@/sse/services/providerSwitch.js";
 import { getSettings } from "@/lib/localDb";
 import { PROVIDER_MODELS } from "@/shared/constants/models";
 import { GEMINI_NATIVE_TTS_FETCH_TIMEOUT_MS } from "open-sse/config/runtimeConfig.js";
@@ -256,6 +257,7 @@ async function forwardGeminiNativeRequest(request, body, model, action) {
 
   while (true) {
     const credentials = await getProviderCredentials("gemini", excludeConnectionIds, modelId);
+    if (isProviderDisabledResult(credentials)) return providerDisabledResponse("gemini");
     if (!credentials || credentials.allRateLimited) {
       console.log(`[GEMINI_NATIVE] exhausted model=${modelId} status=${lastStatus || Number(credentials?.lastErrorCode) || 503} error=${lastError || credentials?.lastError || "No active credentials for provider: gemini"}`);
       return Response.json(

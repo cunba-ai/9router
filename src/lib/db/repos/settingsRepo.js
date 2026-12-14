@@ -69,6 +69,8 @@ const DEFAULT_SETTINGS = {
   pxpipeTimeoutMs: 15000,
   // Per-provider user header overrides applied at dispatch: { [providerId]: { headers: {..} } }
   providerOverrides: {},
+  // Canonical provider ids switched off by the operator (see src/sse/services/providerSwitch.js).
+  disabledProviders: [],
 };
 
 async function readRaw() {
@@ -119,6 +121,27 @@ export async function updateSettings(updates) {
     const row = db.get(`SELECT data FROM settings WHERE id = 1`);
     const current = row ? parseJson(row.data, {}) : {};
     next = { ...current, ...updates };
+    db.run(
+      `INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
+      [stringifyJson(next)],
+    );
+  });
+  return mergeWithDefaults(next);
+}
+
+// Read-merge-write of ONE key inside updateSettings' transaction, for callers that
+// must not lose a concurrent writer's change between their read and their write
+// (the disabled-providers switch API). The predicate sees the merged current value
+// and returns the new value for that key.
+export async function updateSettingsWhere(key, predicate) {
+  const db = await getAdapter();
+  let nextValue;
+  db.transaction(function () {
+    const row = db.get(`SELECT data FROM settings WHERE id = 1`);
+    const current = row ? parseJson(row.data, {}) : {};
+    const merged = mergeWithDefaults(current);
+    nextValue = predicate(merged[key]);
+    next = { ...current, [key]: nextValue };
     db.run(
       `INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
       [stringifyJson(next)],

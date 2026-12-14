@@ -4,6 +4,7 @@
 import * as log from "../utils/logger.js";
 import { getRefreshLeadMs } from "open-sse/services/tokenRefresh.js";
 import { getCredentialExpiryMs } from "open-sse/services/oauthCredentialManager.js";
+import { getDisabledProviders, isProviderInDisabledSet } from "./providerSwitch.js";
 
 /** Refresh when expiry is within 30 minutes (or the provider on-request lead, whichever larger). */
 export const BACKGROUND_REFRESH_LEAD_MS = 30 * 60 * 1000;
@@ -85,7 +86,7 @@ async function refreshOne(connection) {
 
 /**
  * One scheduler tick. Fail-open at top level and per connection.
- * @param {{ loadConnections?: Function, refreshConnection?: Function }} [deps]
+ * @param {{ loadConnections?: Function, refreshConnection?: Function, sleep?: Function, loadDisabledProviders?: Function }} [deps]
  */
 export async function runBackgroundTokenRefreshTick(deps = {}) {
   if (tickRunning) return;
@@ -93,10 +94,17 @@ export async function runBackgroundTokenRefreshTick(deps = {}) {
   try {
     const load = deps.loadConnections || loadActiveConnections;
     const refresh = deps.refreshConnection || refreshOne;
+    const loadDisabledProviders = deps.loadDisabledProviders || getDisabledProviders;
     const sleep = deps.sleep || ((ms) => new Promise((res) => setTimeout(res, ms)));
 
     const connections = await load();
-    const due = selectConnectionsNeedingRefresh(connections, Date.now());
+    // A switched-off provider gets no background traffic — not even a token refresh.
+    // Fail-open: an unreadable setting refreshes as before.
+    const disabledProviders = await loadDisabledProviders().catch(() => []);
+    const due = selectConnectionsNeedingRefresh(
+      connections.filter((conn) => !isProviderInDisabledSet(disabledProviders, conn?.provider)),
+      Date.now()
+    );
 
     if (due.length === 0) return;
 

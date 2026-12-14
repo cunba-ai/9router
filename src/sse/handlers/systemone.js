@@ -11,6 +11,7 @@ import { getKeyAccessContext, enforceKeyAccessResolved } from "../services/keyAc
 import { handleSystemoneCore, validateSystemonePayload } from "open-sse/handlers/systemoneCore.js";
 import REGISTRY from "open-sse/providers/registry/index.js";
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { normalizeDisabledProviders, isProviderInDisabledSet, isProviderDisabledResult, providerDisabledResponse } from "../services/providerSwitch.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import * as log from "../utils/logger.js";
 import { checkAndRefreshToken } from "../services/tokenRefresh.js";
@@ -104,13 +105,18 @@ export async function handleSystemone(request) {
     log.info("ROUTING", `Provider: ${provider}, Model: ${model}`);
   }
 
+  // Operator switch — on the final modelInfo.provider, before any credential lookup.
+  const disabledProviders = normalizeDisabledProviders(settings?.disabledProviders);
+  if (isProviderInDisabledSet(disabledProviders, provider)) return providerDisabledResponse(provider);
+
   // Credential + fallback loop (mirrors handleEmbeddings)
   const excludeConnectionIds = new Set();
   let lastError = null;
   let lastStatus = null;
 
   while (true) {
-    const credentials = await getProviderCredentials(provider, excludeConnectionIds, model);
+    const credentials = await getProviderCredentials(provider, excludeConnectionIds, model, { disabledProviders });
+    if (isProviderDisabledResult(credentials)) return providerDisabledResponse(provider);
 
     // All accounts unavailable
     if (!credentials || credentials.allRateLimited) {

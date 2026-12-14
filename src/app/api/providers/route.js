@@ -10,6 +10,7 @@ import { APIKEY_PROVIDERS } from "@/shared/constants/config";
 import { AI_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, isCustomEmbeddingProvider } from "@/shared/constants/providers";
 import { normalizeProviderId, normalizeProviderSpecificData } from "@/lib/providerNormalization";
 import { toProviderConnectionResponse } from "@/lib/providerConnectionResponse";
+import { getDisabledProviders } from "@/sse/services/providerSwitch.js";
 
 export const dynamic = "force-dynamic";
 
@@ -73,7 +74,9 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ connections: safeConnections });
+    // Canonical ids of providers the operator switched off — the model pickers
+    // read it from here. Fails open: an unreadable setting hides nothing.
+    return NextResponse.json({ connections: safeConnections, disabledProviders: await getDisabledProviders() });
   } catch (error) {
     console.log("Error fetching providers:", error);
     return NextResponse.json({ error: "Failed to fetch providers" }, { status: 500 });

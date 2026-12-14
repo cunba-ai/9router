@@ -10,6 +10,7 @@ import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
 import { handleComboChat } from "open-sse/services/combo.js";
+import { normalizeDisabledProviders, isProviderInDisabledSet, isProviderDisabledResult, providerDisabledResponse } from "../services/providerSwitch.js";
 import * as log from "../utils/logger.js";
 
 // Derived from providers.js: any TTS provider not noAuth requires stored credentials
@@ -45,6 +46,10 @@ export async function handleTts(request) {
   if (!modelStr) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing model");
   if (!body.input) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing required field: input");
 
+  // Switched-off providers, from the settings read above (no second read, no
+  // cache); handed to the per-model helper, which has no settings in scope.
+  const disabledProviders = normalizeDisabledProviders(settings?.disabledProviders);
+
   // Per-key access control: requested target, before combo expansion.
   const keyAccessDenied = await enforceKeyAccess(await getKeyAccessContext(request), modelStr);
   if (keyAccessDenied) return keyAccessDenied;
@@ -59,7 +64,7 @@ export async function handleTts(request) {
     return handleComboChat({
       body,
       models: comboModels,
-      handleSingleModel: (b, m) => handleSingleModelTts(b, m, responseFormat, language, style),
+      handleSingleModel: (b, m) => handleSingleModelTts(b, m, responseFormat, language, style, disabledProviders),
       log,
       comboName: modelStr,
       comboStrategy,
@@ -67,15 +72,16 @@ export async function handleTts(request) {
     });
   }
 
-  return handleSingleModelTts(body, modelStr, responseFormat, language, style);
+  return handleSingleModelTts(body, modelStr, responseFormat, language, style, disabledProviders);
 }
 
-async function handleSingleModelTts(body, modelStr, responseFormat, language, style) {
+async function handleSingleModelTts(body, modelStr, responseFormat, language, style, disabledProviders = []) {
   const modelInfo = await getModelInfo(modelStr);
   if (!modelInfo.provider) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Invalid model format");
 
   const { provider, model } = modelInfo;
   log.info("ROUTING", `Provider: ${provider}, Voice: ${model}`);
+  if (isProviderInDisabledSet(disabledProviders, provider)) return providerDisabledResponse(provider);
 
   // noAuth providers — no credential needed
   if (!CREDENTIALED_PROVIDERS.has(provider)) {
@@ -91,8 +97,9 @@ async function handleSingleModelTts(body, modelStr, responseFormat, language, st
 
   while (true) {
     const credentials = provider === "xai"
-      ? await getProviderCredentials(provider, excludeConnectionIds, model, { authType: "apikey" })
-      : await getProviderCredentials(provider, excludeConnectionIds, model);
+      ? await getProviderCredentials(provider, excludeConnectionIds, model, { authType: "apikey", disabledProviders })
+      : await getProviderCredentials(provider, excludeConnectionIds, model, { disabledProviders });
+    if (isProviderDisabledResult(credentials)) return providerDisabledResponse(provider);
 
     if (!credentials || credentials.allRateLimited) {
       if (credentials?.allRateLimited) {

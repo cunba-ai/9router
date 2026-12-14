@@ -8,6 +8,7 @@ import {
   ANTHROPIC_COMPATIBLE_PREFIX,
 } from "@/shared/constants/providers";
 import { testSingleConnection } from "../[id]/test/testUtils.js";
+import { getDisabledProviders, isProviderInDisabledSet } from "@/sse/services/providerSwitch.js";
 
 function getAuthGroup(providerId, connection = null) {
   // Prioritize authType from connection if available
@@ -49,7 +50,11 @@ export async function POST(request) {
       return NextResponse.json({ error: "mode is required" }, { status: 400 });
     }
 
-    const allConnections = await getProviderConnections({ isActive: true });
+    // Switched-off providers get no upstream traffic, batch tests included. The
+    // operator-triggered single-connection test is a different route and stays.
+    const disabledProviders = await getDisabledProviders();
+    const allConnections = (await getProviderConnections({ isActive: true }))
+      .filter((c) => !isProviderInDisabledSet(disabledProviders, c.provider));
 
     let connectionsToTest = [];
     if (mode === "provider" && providerId) {

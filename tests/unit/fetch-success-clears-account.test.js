@@ -91,6 +91,8 @@ describe("web fetch account state", () => {
       "jina-reader",
       expect.any(Set),
       "webfetch:jina-reader",
+      // the switched-off set, derived from the settings this request already read
+      { disabledProviders: [] },
     );
     expect(mocks.markAccountUnavailable).not.toHaveBeenCalled();
   });

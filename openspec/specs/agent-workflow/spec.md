@@ -174,6 +174,51 @@ EasyTier 节点 SHALL 以 `--no-listener` + `--disable-upnp` 启动（已验证�
 - **WHEN** 用户提交 `tcp://host`（无端口）或 `ftp://host:1100`
 - **THEN** 校验失败并返回统一的地址格式错误消息
 
+### Requirement: 内置供应商的运行时开关
+操作员 SHALL 可以在仪表盘关闭任意内置供应商。开关状态 SHALL 存于设置数据的 `disabledProviders`（规范化供应商 id 的字符串数组），SHALL NOT 新建 kv scope（kv 的其余 scope 不在 `exportDb`/`importDb` 的备份范围内，设置数据在）。判定 SHALL 经共享函数 `isProviderDisabled(providerId)` 并以**规范化后的供应商 id** 为准，SHALL NOT 以别名为准（`parseModel` 与 `resolveProviderId` 使用两套不同的别名表）；读取 SHALL 做防御性处理（非字符串数组一律视为"无关闭"），SHALL NOT 抛异常。开关接口 SHALL 为 `PUT /api/providers/disabled`（请求体 `{ provider, disabled }`），SHALL 加入 `dashboardGuard.js` 的 `ALWAYS_PROTECTED`（`/api/*` 的默认拒绝仅在开启登录时生效：`isAuthenticated` 在 `requireLogin === false` 时恒为真；谁能关闭供应商属运维决策，关闭即对全体使用者拒绝服务，故即使免登录也必须携带仪表盘会话或 CLI token），携带请求体时 SHALL 要求 `Content-Type: application/json`。
+
+关闭的语义 SHALL 为"不再为该供应商提供推理服务，也不产生发往它的后台流量"：
+- 请求入口 SHALL 在选择凭据之前拒绝：覆盖 `selectProviderCredentials`（`src/sse/services/auth.js`，凭据选择的唯一汇聚点）以及绕过它的免密钥分支（图片 / 语音合成 / 语音识别 / 视频 / 搜索 / 抓取各 handler 的 noAuth 分支）与直接调用 `resolveProviderId` 的 handler（search / fetch）；判定 SHALL 位于 `fallbackToClaudeOAuth` 改写之后（以最终的 `modelInfo.provider` 为准）。拒绝结果 SHALL NOT 用 `null` 表达"已关闭"：`null` 的既有含义是"未配置连接"，search / fetch 遇到 `null` 会转去借用凭据兜底供应商的密钥（`credentialFallback`），已关闭的供应商绝不能走到那一步。
+- 拒绝 SHALL 返回 HTTP 404 与消息 `Provider "<id>" is disabled by the operator`，SHALL NOT 使用 403（403 在 `ERROR_TYPES` 中对应 `permission_error` / `insufficient_quota`，会把客户端引向"找密钥 / 换套餐"的错误方向；404 与"无可用凭据"的既有语义一致——该模型只是不被提供）。注：组合故障转移 `checkFallbackError` 对 403 与 404 的分类相同（均为 `shouldFallback`），二者在这一点上无差别；已关闭供应商的连接不会被冷却，是因为拒绝发生在凭据选择之前、账号循环从不执行，与状态码取值无关。
+- 模型列表（`/v1/models`、`/v1/models/info`、`/v1beta/models`、`/api/models`）SHALL 过滤掉已关闭供应商的模型，**包括指向它的自定义模型**（`customModels` 按 `providerAlias` 归属）。
+- 能力适配与智能选路的硬编码默认模型（`capacityAdapter.js` 的 `oc/mimo-v2.6-flash-free`、`systemoneRouter.js` 的 `oc/jev-1.13-free`）指向已关闭供应商时 SHALL 跳过，避免每次请求多一跳必然失败的尝试。
+- 批量测试（`test-batch`）、后台令牌刷新、配额自动探测 SHALL 跳过已关闭的供应商。
+- 运维手动触发的单连接测试 SHALL 保留（关闭后仍需验证密钥有效性，属运维操作而非服务）。
+
+界面：SHALL 复用提供商列表卡片既有的"禁用提供商"开关，SHALL NOT 新增控件或文案。该开关 SHALL 对有连接的供应商显示（保持既有语义：批量改连接 `isActive`），并额外对无连接的内置免密钥（`noAuth`）供应商显示，此时它写入供应商开关（`PUT /api/providers/disabled`）；自定义兼容节点无连接时 SHALL NOT 显示该开关。供应商已被运营开关关闭时，该开关 SHALL 写运营开关（而非连接 `isActive`），使有连接的供应商同样可以重新启用。
+
+#### Scenario: 关闭免密钥的免费供应商
+- **WHEN** 操作员关闭 `opencode`，随后客户端请求 `oc/deepseek-v4.1-flash-free`
+- **THEN** 返回 404 与 `Provider "opencode" is disabled by the operator`，不选择凭据、不向 opencode.ai 发出请求
+
+#### Scenario: 以别名操作开关
+- **WHEN** 操作员以别名 `oc` 调用开关接口关闭供应商
+- **THEN** 设置中保存规范化 id `opencode`，`oc/…` 与 `opencode/…` 两种写法的请求均被拒绝
+
+#### Scenario: 已关闭供应商的模型与自定义模型
+- **WHEN** `opencode` 已关闭，且 `customModels` 中存在 `providerAlias: "oc"` 的自定义模型
+- **THEN** `/v1/models`、`/api/models` 与仪表盘模型选择器均不列出该供应商的任何模型（含该自定义模型）
+
+#### Scenario: 组合中含已关闭供应商的成员
+- **WHEN** 组合包含已关闭供应商的成员与未关闭供应商的成员
+- **THEN** 已关闭成员被跳过，请求由未关闭成员处理，已关闭供应商的连接不被标记为不可用
+
+#### Scenario: 默认能力适配模型指向已关闭供应商
+- **WHEN** 请求需要视觉能力且请求的模型不具备，而默认适配模型 `oc/mimo-v2.6-flash-free` 的供应商已关闭
+- **THEN** 不把该适配模型加入候选，请求按其余候选处理
+
+#### Scenario: 未登录访问开关接口
+- **WHEN** 未携带仪表盘 JWT 与 CLI token 的请求访问 `GET` 或 `PUT /api/providers/disabled`
+- **THEN** 返回 401，即使 `requireLogin === false`
+
+#### Scenario: 携带会话访问开关接口
+- **WHEN** 来自非环回地址的请求携带有效仪表盘 JWT 或 CLI token
+- **THEN** 放行（接口需经 VPN 可用，不做 local-only 限制）
+
+#### Scenario: 开关接口收到非 JSON 请求体
+- **WHEN** 请求携带请求体但 `Content-Type` 不是 `application/json`
+- **THEN** 返回 415，开关状态不变
+
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：
   ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表

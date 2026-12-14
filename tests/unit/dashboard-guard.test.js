@@ -53,6 +53,13 @@ function localRequest(pathname, headers = {}) {
   return request(pathname, { "x-9r-peer-token": PEER_TOKEN, "x-9r-real-ip": "127.0.0.1", ...headers });
 }
 
+// A dashboard session (auth_token cookie) attached to a guarded request.
+function requestWithCookie(pathname, token, headers = {}) {
+  const req = request(pathname, headers);
+  req.cookies = { get: (name) => (name === "auth_token" ? { value: token } : undefined) };
+  return req;
+}
+
 describe("dashboard guard public LLM API access", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -297,12 +304,6 @@ describe("dashboard guard easytier access", () => {
     mocks.verifyDashboardAuthToken.mockResolvedValue(false);
   });
 
-  function requestWithCookie(pathname, token, headers = {}) {
-    const req = request(pathname, headers);
-    req.cookies = { get: (name) => (name === "auth_token" ? { value: token } : undefined) };
-    return req;
-  }
-
   it("rejects /api/easytier/* without any token even when requireLogin is false", async () => {
     for (const pathname of ["/api/easytier/status", "/api/easytier/start", "/api/easytier/stop", "/api/easytier/config"]) {
       const response = await proxy(request(pathname, { host: "router.example.com" }));
@@ -335,6 +336,102 @@ describe("dashboard guard easytier access", () => {
     }));
     expect(response).toBe(mocks.nextResponse);
     expect(response.status).not.toBe(403);
+  });
+});
+
+// The operator switch for providers decides which models the whole gateway serves
+// and is reachable over the VPN: always protected, never local-only. Mirrors the
+// /api/easytier block above.
+describe("dashboard guard provider switch access", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.NINEROUTER_PEER_TOKEN = PEER_TOKEN;
+    mocks.getSettings.mockResolvedValue({ requireLogin: false });
+    mocks.validateApiKey.mockResolvedValue(false);
+    mocks.getConsistentMachineId.mockResolvedValue("cli-token");
+    mocks.verifyDashboardAuthToken.mockResolvedValue(false);
+  });
+
+  it("rejects /api/providers/disabled without any token even when requireLogin is false", async () => {
+    for (const pathname of ["/api/providers/disabled", "/api/providers/disabled/"]) {
+      const response = await proxy(request(pathname, { host: "router.example.com" }));
+      expect(response.status).toBe(401);
+      expect(response.body.error).toBe("Unauthorized");
+    }
+  });
+
+  it("rejects it without consulting the requireLogin setting (ALWAYS_PROTECTED, not the /api/* default rule)", async () => {
+    // The /api/* default rule answers through isAuthenticated(), which reads the
+    // login setting. ALWAYS_PROTECTED never gets there.
+    const response = await proxy(request("/api/providers/disabled", { host: "router.example.com" }));
+    expect(response.status).toBe(401);
+    expect(mocks.getSettings).not.toHaveBeenCalled();
+  });
+
+  it("rejects the read (GET) as well as the write (PUT): no session, no visibility into the switch", async () => {
+    // the guard does not branch on the method: same request shape, same answer
+    const response = await proxy(request("/api/providers/disabled", { host: "router.example.com" }));
+    expect(response.status).toBe(401);
+  });
+
+  it("does not let an LLM API key through (that key authorizes inference, not the switch)", async () => {
+    mocks.validateApiKey.mockResolvedValue(true);
+    const response = await proxy(request("/api/providers/disabled", {
+      host: "router.example.com",
+      authorization: "Bearer sk-valid",
+    }));
+    expect(response.status).toBe(401);
+  });
+
+  it("does not treat a loopback peer as authenticated", async () => {
+    const response = await proxy(localRequest("/api/providers/disabled", { host: "localhost:20128" }));
+    expect(response.status).toBe(401);
+  });
+
+  it("allows a valid dashboard token from a non-loopback host (usable over VPN)", async () => {
+    mocks.verifyDashboardAuthToken.mockResolvedValue(true);
+    const response = await proxy(requestWithCookie("/api/providers/disabled", "jwt-token", {
+      host: "10.147.33.5:20128",
+    }));
+    expect(response).toBe(mocks.nextResponse);
+    expect(mocks.verifyDashboardAuthToken).toHaveBeenCalledWith("jwt-token");
+  });
+
+  it("allows the CLI token", async () => {
+    const response = await proxy(request("/api/providers/disabled", {
+      host: "router.example.com",
+      "x-9r-cli-token": "cli-token",
+    }));
+    expect(response).toBe(mocks.nextResponse);
+  });
+
+  it("is not treated as local-only (no 403 from a remote host)", async () => {
+    mocks.verifyDashboardAuthToken.mockResolvedValue(true);
+    const response = await proxy(requestWithCookie("/api/providers/disabled", "jwt-token", {
+      host: "easytier-peer:20128",
+    }));
+    expect(response).toBe(mocks.nextResponse);
+    expect(response.status).not.toBe(403);
+  });
+
+  it("the always-protected prefix leaves every other provider route on the default rule", async () => {
+    // ALWAYS_PROTECTED is matched with startsWith. None of the existing sibling
+    // routes (/api/providers, /api/providers/test-batch, /api/providers/validate,
+    // /api/providers/[id], …) begins with "/api/providers/disabled", so with login
+    // off they still pass, while the switch route is refused.
+    for (const pathname of ["/api/providers", "/api/providers/test-batch", "/api/providers/validate", "/api/providers/conn-1", "/api/providers/conn-1/test"]) {
+      const response = await proxy(request(pathname, { host: "router.example.com" }));
+      expect(response).toBe(mocks.nextResponse);
+    }
+    const switched = await proxy(request("/api/providers/disabled", { host: "router.example.com" }));
+    expect(switched.status).toBe(401);
+  });
+
+  it("a future route named disabled-* under /api/providers would be always-protected too (startsWith)", async () => {
+    // Not a route today. Pinned so that adding one is a deliberate decision: the
+    // safe direction (more protection), but it must stay usable over the VPN.
+    const response = await proxy(request("/api/providers/disabled-export", { host: "router.example.com" }));
+    expect(response.status).toBe(401);
   });
 });
 

@@ -14,6 +14,7 @@ import * as log from "../utils/logger.js";
 import { updateProviderCredentials, checkAndRefreshToken } from "../services/tokenRefresh.js";
 import { handleComboChat, getComboModelsFromData } from "open-sse/services/combo.js";
 import { getKeyAccessContext, enforceKeyAccessProvider } from "../services/keyAccess.js";
+import { normalizeDisabledProviders, isProviderInDisabledSet, isProviderDisabledResult, providerDisabledResponse } from "../services/providerSwitch.js";
 
 /**
  * Handle web search request for the SSE/Next.js server.
@@ -114,6 +115,10 @@ async function handleSingleProviderSearch(body, providerInput, request, apiKey, 
     return errorResponse(HTTP_STATUS.BAD_REQUEST, `Provider ${providerId} does not support web search`);
   }
 
+  // Operator switch — covers the noAuth branch below, which never asks for credentials.
+  const disabledProviders = normalizeDisabledProviders(settings?.disabledProviders);
+  if (isProviderInDisabledSet(disabledProviders, providerId)) return providerDisabledResponse(providerId);
+
   if (providerInput !== providerId) {
     log.info("ROUTING", `${providerInput} → ${providerId}`);
   } else {
@@ -170,13 +175,19 @@ async function handleSingleProviderSearch(body, providerInput, request, apiKey, 
     // Provider that actually owns the connection in use — differs from
     // providerId once we fall back, and error locks must be attributed to it.
     let credentialProviderId = providerId;
-    let credentials = await getProviderCredentials(providerId, excludeConnectionIds, searchLockKey);
+    // The fallback lookup below is for another provider: it reads the switch itself.
+    let credentials = await getProviderCredentials(providerId, excludeConnectionIds, searchLockKey, { disabledProviders });
+    if (isProviderDisabledResult(credentials)) return providerDisabledResponse(providerId);
 
     // Fall back to the related chat provider's credentials when this search
     // provider has none of its own (one key, chat + search).
     if (!credentials && fallbackProviderId) {
-      credentials = await getProviderCredentials(fallbackProviderId, excludeConnectionIds, searchLockKey);
-      if (credentials) {
+      // Reads the switch itself: a switched-off fallback provider comes back as the
+      // marker object, which is truthy but is not credentials. Treat it as none so
+      // the request ends on the normal no-credentials path instead of running with it.
+      const fallback = await getProviderCredentials(fallbackProviderId, excludeConnectionIds, searchLockKey);
+      if (fallback && !isProviderDisabledResult(fallback)) {
+        credentials = fallback;
         credentialProviderId = fallbackProviderId;
         log.info("AUTH", `\x1b[32m${providerId} reusing ${fallbackProviderId} credentials\x1b[0m`);
       }

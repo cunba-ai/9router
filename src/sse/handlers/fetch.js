@@ -15,6 +15,7 @@ import { updateProviderCredentials, checkAndRefreshToken } from "../services/tok
 import { handleComboChat, getComboModelsFromData } from "open-sse/services/combo.js";
 import { getKeyAccessContext, enforceKeyAccessProvider } from "../services/keyAccess.js";
 import { assertPublicUrlResolved } from "@/shared/utils/ssrfGuard.js";
+import { normalizeDisabledProviders, isProviderInDisabledSet, isProviderDisabledResult, providerDisabledResponse } from "../services/providerSwitch.js";
 
 /**
  * Handle web fetch (URL extraction) request for the SSE/Next.js server.
@@ -134,6 +135,10 @@ async function handleSingleProviderFetch(body, providerInput, request, apiKey, s
     return errorResponse(HTTP_STATUS.BAD_REQUEST, `Provider ${providerId} does not support web fetch`);
   }
 
+  // Operator switch — covers the noAuth branch below, which never asks for credentials.
+  const disabledProviders = normalizeDisabledProviders(settings?.disabledProviders);
+  if (isProviderInDisabledSet(disabledProviders, providerId)) return providerDisabledResponse(providerId);
+
   if (providerInput !== providerId) {
     log.info("ROUTING", `${providerInput} → ${providerId}`);
   } else {
@@ -171,7 +176,8 @@ async function handleSingleProviderFetch(body, providerInput, request, apiKey, s
   const fetchLockKey = `webfetch:${providerId}`;
 
   while (true) {
-    const credentials = await getProviderCredentials(providerId, excludeConnectionIds, fetchLockKey);
+    const credentials = await getProviderCredentials(providerId, excludeConnectionIds, fetchLockKey, { disabledProviders });
+    if (isProviderDisabledResult(credentials)) return providerDisabledResponse(providerId);
 
     if (!credentials || credentials.allRateLimited) {
       if (credentials?.allRateLimited) {

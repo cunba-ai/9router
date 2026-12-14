@@ -1,5 +1,6 @@
 import { getModelInfo } from "../services/model.js";
 import { getProviderCredentials } from "../services/auth.js";
+import { isProviderDisabledResult } from "./providerSwitch.js";
 import { checkAndRefreshToken } from "../services/tokenRefresh.js";
 import { handleSystemoneCore } from "open-sse/handlers/systemoneCore.js";
 import {
@@ -57,7 +58,9 @@ export async function resolveSmartChoice({
 
     const { provider, model } = modelInfo;
     const credentials = await getProviderCredentials(provider, new Set(), model);
-    if (!credentials || credentials.allRateLimited) {
+    // A switched-off router provider (configured or the oc/jev-1.13-free default)
+    // is the same as having no router: fall back to standard model ordering.
+    if (!credentials || credentials.allRateLimited || isProviderDisabledResult(credentials)) {
       log?.warn?.("COMBO", `smart-router: no credentials available for router provider "${provider}"`);
       return null;
     }

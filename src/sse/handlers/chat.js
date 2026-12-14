@@ -10,6 +10,9 @@ import {
 import { handleAntigravityQuotaError, clearAntigravityStrikes } from "../services/antigravityQuota.js";
 import { getSettings } from "@/lib/localDb";
 import { getModelInfo, getComboModels } from "../services/model.js";
+// resolveProviderAlias is the table parseModel resolves prefixes with (registry
+// aliases[] included); the src wrapper above does not export it.
+import { resolveProviderAlias } from "open-sse/services/model.js";
 import { handleChatCore } from "open-sse/handlers/chatCore.js";
 import { DEFAULT_HEADROOM_URL } from "@/lib/headroom/detect";
 import { getTransform as getPxpipeTransform } from "@/lib/pxpipe/loader.js";
@@ -29,6 +32,12 @@ import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { getKeyAccessContext, enforceKeyAccess, filterAdapterModels } from "../services/keyAccess.js";
 import { resolveSmartChoice } from "../services/systemoneRouter.js";
+import { isProviderInDisabledSet as inDisabledSet } from "@/shared/utils/disabledProviders.js";
+import {
+  normalizeDisabledProviders,
+  isProviderDisabledResult,
+  providerDisabledResponse,
+} from "../services/providerSwitch.js";
 
 /**
  * Handle chat completion request
@@ -97,6 +106,9 @@ export async function handleChat(request, clientRawRequest = null) {
   // models. Checked once on the requested target, before bypass, combo expansion
   // and any credential lookup; an allowed combo grants the members it routes to.
   const keyAccess = await getKeyAccessContext(request);
+  // Switched-off providers, from the settings read above: no second read and no
+  // cache — this array lives for this request only. Threaded into everything below.
+  const disabledProviders = normalizeDisabledProviders(settings?.disabledProviders);
   const keyAccessDenied = await enforceKeyAccess(keyAccess, modelStr);
   if (keyAccessDenied) return keyAccessDenied;
 
@@ -114,7 +126,11 @@ export async function handleChat(request, clientRawRequest = null) {
     const comboStrategies = settings.comboStrategies || {};
     const comboSpecificStrategy = comboStrategies[modelStr]?.fallbackStrategy;
     const comboStrategy = comboSpecificStrategy || settings.comboStrategy || "fallback";
-    const augmentedModels = await filterAdapterModels(keyAccess, augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, settings), comboModels);
+    const augmentedModels = await filterAdapterModels(
+      keyAccess,
+      dropDisabledAdapterModels(augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, settings), comboModels, disabledProviders),
+      comboModels
+    );
     const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
 
     if (comboStrategy === "fusion") {
@@ -128,7 +144,7 @@ export async function handleChat(request, clientRawRequest = null) {
             const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
             cleanRawReq = { ...clientRawRequest, body: cleanBody };
           }
-          return handleSingleModelChat(b, m, cleanRawReq, request, apiKey);
+          return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, null, disabledProviders);
         },
         log,
         comboName: modelStr,
@@ -144,7 +160,7 @@ export async function handleChat(request, clientRawRequest = null) {
       body,
       models: augmentedModels,
       handleSingleModel: withCapacityAdapterStripping(
-        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey),
+        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, null, disabledProviders),
         adapterAdded
       ),
       log,
@@ -168,7 +184,11 @@ export async function handleChat(request, clientRawRequest = null) {
 
   // Single model request — may still switch to a capacity-adapter model if the
   // target lacks a capability the request needs (e.g. no vision, request has an image).
-  const soloAugmented = await filterAdapterModels(keyAccess, augmentModelsWithCapacityAdapter([modelStr], requiredCapabilities, settings), [modelStr]);
+  const soloAugmented = await filterAdapterModels(
+    keyAccess,
+    dropDisabledAdapterModels(augmentModelsWithCapacityAdapter([modelStr], requiredCapabilities, settings), [modelStr], disabledProviders),
+    [modelStr]
+  );
   if (soloAugmented.length > 1) {
     const adapterAdded = soloAugmented.filter((m) => m !== modelStr);
     log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${soloAugmented.join(", ")}`);
@@ -176,7 +196,7 @@ export async function handleChat(request, clientRawRequest = null) {
       body,
       models: soloAugmented,
       handleSingleModel: withCapacityAdapterStripping(
-        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey),
+        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, null, disabledProviders),
         adapterAdded
       ),
       log,
@@ -185,13 +205,31 @@ export async function handleChat(request, clientRawRequest = null) {
     });
   }
 
-  return handleSingleModelChat(body, modelStr, clientRawRequest, request, apiKey, contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null);
+  return handleSingleModelChat(body, modelStr, clientRawRequest, request, apiKey, contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null, disabledProviders);
+}
+
+// Drop capacity-adapter candidates whose provider the operator switched off.
+// This also covers the hard-coded default (oc/mimo-v2.6-flash-free): left in the
+// list it would cost every request one hop that is refused with a 404 before
+// failover moves on. The original targets are kept regardless — they are refused
+// with the specific message by handleSingleModelChat, which is what a client
+// asking for a switched-off model directly should see.
+// A candidate's prefix is resolved with resolveProviderAlias — the table parseModel
+// uses — so registry transport aliases count as well (xiaomi-mimo's mimo-desktop /
+// xmd, deeprelay's relay, fal-ai's fal), not only the id and the dashboard alias.
+// The stored side is resolved the same way: canonical ids and ui aliases both
+// round-trip through that table.
+function dropDisabledAdapterModels(augmented, original, disabledProviders) {
+  const set = Array.isArray(disabledProviders) ? disabledProviders : [];
+  if (!Array.isArray(augmented) || set.length === 0) return augmented;
+  const originals = new Set(original || []);
+  return augmented.filter((m) => originals.has(m) || !m?.includes("/") || !inDisabledSet(set, m.slice(0, m.indexOf("/")), resolveProviderAlias));
 }
 
 /**
  * Handle single model chat request
  */
-async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null) {
+async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null, disabledProviders = []) {
   const modelInfo = await getModelInfo(modelStr);
 
   // If provider is null, this might be a combo name - check and handle
@@ -207,7 +245,11 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       // Nested combo (a combo member that is itself a combo): the access decision
       // was made on the outer target; only drop adapter models the key may not call.
       const keyAccess = await getKeyAccessContext(request);
-      const augmentedModels = await filterAdapterModels(keyAccess, augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, chatSettings), comboModels);
+      const augmentedModels = await filterAdapterModels(
+        keyAccess,
+        dropDisabledAdapterModels(augmentModelsWithCapacityAdapter(comboModels, requiredCapabilities, chatSettings), comboModels, disabledProviders),
+        comboModels
+      );
       const adapterAdded = augmentedModels.filter((m) => !comboModels.includes(m));
 
       if (comboStrategy === "fusion") {
@@ -221,7 +263,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
               const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
               cleanRawReq = { ...clientRawRequest, body: cleanBody };
             }
-            return handleSingleModelChat(b, m, cleanRawReq, request, apiKey);
+            return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, null, disabledProviders);
           },
           log,
           comboName: modelStr,
@@ -239,7 +281,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         body,
         models: augmentedModels,
         handleSingleModel: withCapacityAdapterStripping(
-          (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey),
+          (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, null, disabledProviders),
           adapterAdded
         ),
         log,
@@ -278,7 +320,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
   let lastHeaders = null;
 
   while (true) {
-    const credentials = await getProviderCredentials(provider, excludeConnectionIds, model, { requestedModel: requestedModel || model });
+    const credentials = await getProviderCredentials(provider, excludeConnectionIds, model, { requestedModel: requestedModel || model, disabledProviders });
+    if (isProviderDisabledResult(credentials)) return providerDisabledResponse(provider);
 
     // All accounts unavailable
     if (!credentials || credentials.allRateLimited) {
