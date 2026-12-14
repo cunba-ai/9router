@@ -543,14 +543,24 @@ export const PROVIDER_CAPABILITIES = {
   // through pattern heuristics), so these are the plan gateway’s own conservative
   // per-id specs; no vision flags are published for these ids.
   "volcengine-ark-plan": {
-    // Live-probed supported set; the coding-gateway ids (GLM-5.1, MiniMax-M2.7,
-    // Doubao-Seed-2.0-*) answer UnsupportedModel on the plan gateway.
-    "doubao-seed-evolving":  { reasoning: true, thinkingFormat: "doubao", contextWindow: 256000, maxOutput: 32768 },
-    "doubao-seed-2.1-pro":   { reasoning: true, thinkingFormat: "doubao", contextWindow: 256000, maxOutput: 32768 },
-    "doubao-seed-2.1-lite":  { reasoning: true, thinkingFormat: "doubao", contextWindow: 256000, maxOutput: 32768 },
+    // Official Agent Plan catalog. Specs are conservative: Doubao thinking is
+    // doubao-style, DeepSeek deepseek-style, GLM/Kimi/MiniMax openai-style;
+    // context/output limits follow the plan docs where published, else the
+    // coding-gateway values for the same family.
+    "Doubao-Seed-2.1-pro":   { reasoning: true, thinkingFormat: "doubao", contextWindow: 256000, maxOutput: 32768 },
+    "Doubao-Seed-Evolving":  { reasoning: true, thinkingFormat: "doubao", contextWindow: 256000, maxOutput: 32768 },
+    "Doubao-Seed-2.1-lite":  { reasoning: true, thinkingFormat: "doubao", contextWindow: 256000, maxOutput: 32768 },
+    "Doubao-Seed-2.0-mini":  { reasoning: true, thinkingFormat: "doubao", contextWindow: 256000, maxOutput: 32768 },
+    "Kimi-K3.1-Pro":         { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 131072 },
+    "MiniMax-M4":            { reasoning: true, thinkingFormat: "openai", contextWindow: 200000, maxOutput: 131072 },
+    "Kimi-K2.8-Preview":     { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 131072 },
+    "DeepSeek-V4.1-Flash":        { reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 393216 },
+    "DeepSeek-V4.1-Flash-Economy": { reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 393216 },
     "DeepSeek-V4-Flash":     { reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 393216 },
+    "GLM-5.3":               { reasoning: true, thinkingFormat: "openai", contextWindow: 202752, maxOutput: 131072 },
     "DeepSeek-V4-Pro":       { reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 393216 },
-    "Kimi-K2.6":             { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 32768 },
+    "GLM-5.3-Flash":         { reasoning: true, thinkingFormat: "openai", contextWindow: 202752, maxOutput: 131072 },
+    "GLM-5.4":               { reasoning: true, thinkingFormat: "openai", contextWindow: 202752, maxOutput: 131072 },
   },
 };
 

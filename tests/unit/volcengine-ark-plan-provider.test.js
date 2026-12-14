@@ -48,16 +48,24 @@ describe("Volcengine Ark Token Plan provider", () => {
   it("serves the live-probed plan model set (different from the coding gateway)", () => {
     const planIds = (PROVIDER_MODELS["volcengine-ark-plan"] || []).map((m) => m.id);
     const arkIds = (PROVIDER_MODELS["volcengine-ark"] || []).map((m) => m.id);
-    // Live-probed 2026-12-14: GLM-5.1 / MiniMax-M2.7 / Doubao-Seed-2.0-* answer
-    // UnsupportedModel on the plan gateway, so the sets diverge on purpose.
+    // The official Agent Plan catalog (console page) diverges from the coding
+    // gateway's set on purpose; the plan gateway has no model-list endpoint.
     expect(planIds).not.toEqual(arkIds);
     expect(planIds).toEqual([
-      "doubao-seed-evolving",
-      "doubao-seed-2.1-pro",
-      "doubao-seed-2.1-lite",
+      "Doubao-Seed-2.1-pro",
+      "Doubao-Seed-Evolving",
+      "Doubao-Seed-2.1-lite",
+      "Doubao-Seed-2.0-mini",
+      "Kimi-K3.1-Pro",
+      "MiniMax-M4",
+      "Kimi-K2.8-Preview",
+      "DeepSeek-V4.1-Flash",
+      "DeepSeek-V4.1-Flash-Economy",
       "DeepSeek-V4-Flash",
+      "GLM-5.3",
       "DeepSeek-V4-Pro",
-      "Kimi-K2.6",
+      "GLM-5.3-Flash",
+      "GLM-5.4",
     ]);
   });
 

@@ -62,17 +62,24 @@ export default {
       thinkingFormat: "claude-adaptive",
     },
   ],
-  // The plan gateway has NO model-list endpoint (GET /api/plan/v3/models answers
-  // 401 even with a valid plan key), so this list is the live-probed supported set
-  // (2026-12-14, each id POSTed to the plan chat endpoint with a real plan key).
-  // It is intentionally NOT ark.models: the coding gateway serves a different set
-  // (GLM-5.1 / MiniMax-M2.7 / Doubao-Seed-2.0-* are UnsupportedModel here).
+  // Official Agent Plan model catalog (plan console page, 2026-12-14). The plan
+  // gateway has NO model-list endpoint (GET /api/plan/v3/models answers 401 even
+  // to a valid plan key), so this list is pinned from the console page; the
+  // coding gateway serves a different set and must not be copied here.
   models: [
-    { id: "doubao-seed-evolving", name: "Doubao Seed Evolving" },
-    { id: "doubao-seed-2.1-pro", name: "Doubao Seed 2.1 Pro" },
-    { id: "doubao-seed-2.1-lite", name: "Doubao Seed 2.1 Lite" },
+    { id: "Doubao-Seed-2.1-pro", name: "Doubao Seed 2.1 Pro" },
+    { id: "Doubao-Seed-Evolving", name: "Doubao Seed Evolving" },
+    { id: "Doubao-Seed-2.1-lite", name: "Doubao Seed 2.1 Lite" },
+    { id: "Doubao-Seed-2.0-mini", name: "Doubao Seed 2.0 Mini" },
+    { id: "Kimi-K3.1-Pro", name: "Kimi K3.1 Pro" },
+    { id: "MiniMax-M4", name: "MiniMax M4" },
+    { id: "Kimi-K2.8-Preview", name: "Kimi K2.8 Preview" },
+    { id: "DeepSeek-V4.1-Flash", name: "DeepSeek V4.1 Flash" },
+    { id: "DeepSeek-V4.1-Flash-Economy", name: "DeepSeek V4.1 Flash Economy" },
     { id: "DeepSeek-V4-Flash", name: "DeepSeek V4 Flash" },
+    { id: "GLM-5.3", name: "GLM 5.3" },
     { id: "DeepSeek-V4-Pro", name: "DeepSeek V4 Pro" },
-    { id: "Kimi-K2.6", name: "Kimi K2.6" },
+    { id: "GLM-5.3-Flash", name: "GLM 5.3 Flash" },
+    { id: "GLM-5.4", name: "GLM 5.4" },
   ],
 };
