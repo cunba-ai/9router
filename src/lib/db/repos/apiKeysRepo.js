@@ -27,6 +27,8 @@ function rowToKey(row) {
     limit: limitFromColumns(row),
     expiresAt: row.expiresAt || null,
     usageResetAt: row.usageResetAt || null,
+    usageResetCount: row.usageResetCount || 0,
+    usageResetPeriodKey: row.usageResetPeriodKey || null,
   };
 }
 
@@ -131,11 +133,29 @@ export async function getApiKeyPeriodUsage(key, reset, now = new Date(), usageRe
   return { cost: row?.cost || 0, tokens: row?.tokens || 0 };
 }
 
-/** Stamp the usage-reset marker; returns the ISO instant, or null if absent. */
+/**
+ * Stamp the usage-reset marker AND count it per period: the key's limit period
+ * is identified by limitPeriodBounds(reset).start.toISOString() ("never" uses
+ * the literal "never", so its count never rolls over). A reset in the same
+ * period increments the counter; the first reset of a new period starts it at
+ * 1 with the fresh period key. Limitless keys are still counted under
+ * "never" for data integrity (and any future consumer), but keyLimitStatus
+ * omits the count for them and the UI shows "Unlimited". Returns the ISO
+ * instant, or null if the key is absent.
+ */
 export async function resetApiKeyUsage(id) {
   const db = await getAdapter();
+  const row = db.get(`SELECT limitReset, usageResetPeriodKey, usageResetCount FROM apiKeys WHERE id = ?`, [id]);
+  if (!row) return null;
   const now = new Date().toISOString();
-  const res = db.run(`UPDATE apiKeys SET usageResetAt = ? WHERE id = ?`, [now, id]);
+  const { start } = limitPeriodBounds(row.limitReset || "never", new Date());
+  const periodKey = start ? start.toISOString() : "never";
+  const samePeriod = row.usageResetPeriodKey === periodKey;
+  const count = samePeriod ? (row.usageResetCount || 0) + 1 : 1;
+  const res = db.run(
+    `UPDATE apiKeys SET usageResetAt = ?, usageResetPeriodKey = ?, usageResetCount = ? WHERE id = ?`,
+    [now, periodKey, count, id]
+  );
   return (res?.changes ?? 0) > 0 ? now : null;
 }
 

@@ -38,7 +38,12 @@ export function keyLimitStatus(key, usage, now = new Date()) {
   const expired = isKeyExpired(key, now);
   if (!limit) return { expired, expiresAt: key.expiresAt, limit: null };
   const used = usageForLimit(limit, usage);
-  const { end } = limitPeriodBounds(limit.reset, now);
+  const { start, end } = limitPeriodBounds(limit.reset, now);
+  // Reset counter for the dashboard: only trust it while the stored period key
+  // still matches the period containing now, so every fresh period reads 0
+  // without any scheduled job.
+  const periodKey = start ? start.toISOString() : "never";
+  const resetCount = key.usageResetPeriodKey === periodKey ? key.usageResetCount || 0 : 0;
   return {
     expired,
     expiresAt: key.expiresAt || null,
@@ -47,6 +52,7 @@ export function keyLimitStatus(key, usage, now = new Date()) {
     ratio: used / limit.value,
     blocked: used >= limit.value,
     resetsAt: end ? end.toISOString() : null,
+    resetCount,
   };
 }
 

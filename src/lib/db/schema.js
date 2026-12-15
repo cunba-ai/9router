@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -96,6 +96,11 @@ export const TABLES = {
       // Usage-reset marker ("Reset usage"): period usage counts only from this
       // instant on; usageHistory itself is never deleted. Nullable.
       usageResetAt: "TEXT",
+      // Reset counter for the dashboard's "Used" column: usageResetCount is the
+      // number of "Reset usage" actions in the period identified by
+      // usageResetPeriodKey; readers report 0 once the period moved on. Nullable.
+      usageResetCount: "INTEGER DEFAULT 0",
+      usageResetPeriodKey: "TEXT",
     },
     indexes: ["CREATE INDEX IF NOT EXISTS idx_ak_key ON apiKeys(key)"],
   },
