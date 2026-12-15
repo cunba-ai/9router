@@ -221,6 +221,25 @@ exports[`GOLDEN buildHeaders (default executor providers) > baidu → headers (a
 }
 `;
 
+exports[`GOLDEN buildHeaders (default executor providers) > bailian → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "nonStream": {
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+}
+`;
+
 exports[`GOLDEN buildHeaders (default executor providers) > bazaarlink → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -1720,6 +1739,25 @@ exports[`GOLDEN buildHeaders (default executor providers) > tencent → headers 
 }
 `;
 
+exports[`GOLDEN buildHeaders (default executor providers) > tencent-tokenhub → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "nonStream": {
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+}
+`;
+
 exports[`GOLDEN buildHeaders (default executor providers) > together → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -1835,6 +1873,25 @@ exports[`GOLDEN buildHeaders (default executor providers) > vercel-ai-gateway �
 `;
 
 exports[`GOLDEN buildHeaders (default executor providers) > volcengine-ark → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "nonStream": {
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+}
+`;
+
+exports[`GOLDEN buildHeaders (default executor providers) > volcengine-ark-plan → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
     "Accept": "text/event-stream",
@@ -1987,6 +2044,13 @@ exports[`GOLDEN buildUrl (default executor providers) > baidu → url (stream + 
 {
   "nonStream": "https://qianfan.baidubce.com/v2/chat/completions",
   "stream": "https://qianfan.baidubce.com/v2/chat/completions",
+}
+`;
+
+exports[`GOLDEN buildUrl (default executor providers) > bailian → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+  "stream": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
 }
 `;
 
@@ -2466,6 +2530,13 @@ exports[`GOLDEN buildUrl (default executor providers) > tencent → url (stream 
 }
 `;
 
+exports[`GOLDEN buildUrl (default executor providers) > tencent-tokenhub → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://tokenhub.tencentmaas.com/plan/v3/chat/completions",
+  "stream": "https://tokenhub.tencentmaas.com/plan/v3/chat/completions",
+}
+`;
+
 exports[`GOLDEN buildUrl (default executor providers) > together → url (stream + non-stream) 1`] = `
 {
   "nonStream": "https://api.together.xyz/v1/chat/completions",
@@ -2512,6 +2583,13 @@ exports[`GOLDEN buildUrl (default executor providers) > volcengine-ark → url (
 {
   "nonStream": "https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions",
   "stream": "https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions",
+}
+`;
+
+exports[`GOLDEN buildUrl (default executor providers) > volcengine-ark-plan → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions",
+  "stream": "https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions",
 }
 `;
 
