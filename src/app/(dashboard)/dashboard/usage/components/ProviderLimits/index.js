@@ -969,12 +969,25 @@ export default function ProviderLimits() {
     providerFilter,
     accountFilter,
   );
+  // The gateway API-key card is FIXED on this page: it must be visible in the
+  // empty states too (a fresh install creates keys before it adds providers).
+  const gatewayKeysCard = (
+    <GatewayKeysCard
+      keys={gatewayKeys}
+      loading={gatewayKeysLoading}
+      error={gatewayKeysError}
+      onRefresh={() => fetchGatewayKeys()}
+      refreshing={gatewayKeysLoading}
+    />
+  );
   const connectionsPageSummary = getConnectionsPaginationSummary(pagination);
   const isCustomPageSize = !ACCOUNT_PAGE_SIZE_OPTIONS.includes(pageSize);
   const pageSizeLabel = getPageSizeLabel(pageSize, isCustomPageSize);
 
   if (!connectionsLoading && !hasEligibleConnections) {
     return (
+      <div className="space-y-6">
+      {gatewayKeysCard}
       <Card padding="lg">
         <div className="text-center py-12">
           <span className="material-symbols-outlined text-[64px] text-text-muted opacity-20">
@@ -989,11 +1002,14 @@ export default function ProviderLimits() {
           </p>
         </div>
       </Card>
+      </div>
     );
   }
 
   if (!connectionsLoading && !hasVisibleConnections) {
     return (
+      <div className="space-y-6">
+      {gatewayKeysCard}
       <Card padding="lg">
         <div className="text-center py-12">
           <span className="material-symbols-outlined text-[64px] text-text-muted opacity-20">
@@ -1007,6 +1023,7 @@ export default function ProviderLimits() {
           </p>
         </div>
       </Card>
+      </div>
     );
   }
 
@@ -1243,15 +1260,7 @@ export default function ProviderLimits() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {/* Fixed gateway API-key card: always first, independent of the
             provider/account filters, expiring-first sort and pagination. */}
-        <div className="md:col-span-2">
-          <GatewayKeysCard
-            keys={gatewayKeys}
-            loading={gatewayKeysLoading}
-            error={gatewayKeysError}
-            onRefresh={() => fetchGatewayKeys()}
-            refreshing={gatewayKeysLoading}
-          />
-        </div>
+        <div className="md:col-span-2">{gatewayKeysCard}</div>
         {sortedConnections.map((conn) => {
           const quota = quotaData[conn.id];
           const isLoading = loading[conn.id];

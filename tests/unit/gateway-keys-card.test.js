@@ -242,17 +242,33 @@ describe("ProviderLimits wiring", () => {
 
   it("renders the fixed card before the connections map, spanning both columns", () => {
     const gridPos = indexSource.indexOf('<div className="grid grid-cols-1 md:grid-cols-2 gap-3">');
-    const cardPos = indexSource.indexOf("<GatewayKeysCard");
     const mapPos = indexSource.indexOf("sortedConnections.map((conn) => {", gridPos);
     expect(gridPos).toBeGreaterThan(-1);
-    expect(cardPos).toBeGreaterThan(gridPos);
-    expect(cardPos).toBeLessThan(mapPos);
-    expect(indexSource).toContain('className="md:col-span-2"');
-    const usage = indexSource.match(/<GatewayKeysCard\n[\s\S]*?\n          \/>\n/)?.[0];
+    const grid = indexSource.slice(gridPos, mapPos);
+    // The card element is defined once above and placed as the grid's first child.
+    expect(grid).toContain('<div className="md:col-span-2">{gatewayKeysCard}</div>');
+    // (grid ends where the map begins, so containment above already proves order)
+    expect(mapPos).toBeGreaterThan(gridPos);
+    // The single definition wires every prop.
+    const usage = indexSource.match(/const gatewayKeysCard = \(\n([\s\S]*?)\n  \);/)?.[1] ?? "";
     expect(usage).toContain("keys={gatewayKeys}");
     expect(usage).toContain("loading={gatewayKeysLoading}");
     expect(usage).toContain("error={gatewayKeysError}");
     expect(usage).toContain("onRefresh={() => fetchGatewayKeys()}");
+    expect(usage).toContain("refreshing={gatewayKeysLoading}");
+  });
+
+  it("keeps the fixed card visible in both empty states (fresh install has keys before providers)", () => {
+    // Two early returns used to render a lone empty-state card, which hid the
+    // key meters exactly when a new deployment needs them most.
+    const noEligible = indexSource.match(/if \(!connectionsLoading && !hasEligibleConnections\) \{[\s\S]*?\n  \}\n\n  if \(!connectionsLoading && !hasVisibleConnections\) \{/)?.[0] ?? "";
+    const noVisible = indexSource.match(/if \(!connectionsLoading && !hasVisibleConnections\) \{[\s\S]*?\n  \}\n\n  return \(/)?.[0] ?? "";
+    for (const [name, block] of [["noEligibleConnections", noEligible], ["noVisibleConnections", noVisible]]) {
+      expect(block, name).not.toBe("");
+      expect(block, name).toContain("{gatewayKeysCard}");
+      // card first, then the empty-state card
+      expect(block.indexOf("{gatewayKeysCard}"), name).toBeLessThan(block.indexOf("<Card padding=\"lg\">"));
+    }
   });
 });
 
