@@ -1658,5 +1658,7 @@
   "No limited keys": "没有设置限额的密钥",
   "unlimited keys": "个密钥无限制",
   "Manage keys": "管理密钥",
-  "Refresh API key usage": "刷新 API 密钥用量"
+  "Refresh API key usage": "刷新 API 密钥用量",
+  "Fullscreen": "全屏",
+  "Exit fullscreen": "退出全屏"
 }

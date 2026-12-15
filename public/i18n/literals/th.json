@@ -1632,5 +1632,7 @@
   "No limited keys": "No limited keys",
   "unlimited keys": "unlimited keys",
   "Manage keys": "Manage keys",
-  "Refresh API key usage": "Refresh API key usage"
+  "Refresh API key usage": "Refresh API key usage",
+  "Fullscreen": "Fullscreen",
+  "Exit fullscreen": "Exit fullscreen"
 }

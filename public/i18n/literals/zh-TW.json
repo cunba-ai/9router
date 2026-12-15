@@ -319,5 +319,7 @@
   "unlimited keys": "個金鑰無限制",
   "Manage keys": "管理金鑰",
   "Refresh API key usage": "重新整理 API 金鑰用量",
-  "No API keys yet": "還沒有 API 金鑰"
+  "No API keys yet": "還沒有 API 金鑰",
+  "Fullscreen": "全螢幕",
+  "Exit fullscreen": "退出全螢幕"
 }

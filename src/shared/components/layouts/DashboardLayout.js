@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { useNotificationStore } from "@/store/notificationStore";
+import { readFullscreenActive, subscribeQuotaFullscreen } from "@/shared/hooks/useQuotaFullscreen";
 import Sidebar from "../Sidebar";
 import Header from "../Header";
 
@@ -33,9 +34,24 @@ function getToastStyle(type) {
 
 export default function DashboardLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [quotaFullscreen, setQuotaFullscreen] = useState(false);
   const pathname = usePathname();
   const notifications = useNotificationStore((state) => state.notifications);
   const removeNotification = useNotificationStore((state) => state.removeNotification);
+
+  // Quota tracker fullscreen: ProviderLimits dispatches QUOTA_FULLSCREEN_EVENT
+  // when the user toggles; fullscreenchange covers browser-initiated exits
+  // (Esc, F11, browser UI). Both re-read the DOM truth so a stale event can
+  // never leave the sidebar hidden after fullscreen ended.
+  useEffect(
+    () => subscribeQuotaFullscreen(() => setQuotaFullscreen(readFullscreenActive())),
+    [],
+  );
+
+  // Fullscreen is only honored on the quota route; deriving the flag here
+  // (instead of resetting it in an effect) restores the sidebar and content
+  // width the moment the route changes, with no cascading render.
+  const quotaFullscreenActive = quotaFullscreen && pathname === "/dashboard/quota";
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -90,10 +106,12 @@ export default function DashboardLayout({ children }) {
         />
       )}
 
-      {/* Sidebar - Desktop */}
-      <div className="hidden lg:flex p-3 pr-0">
-        <Sidebar />
-      </div>
+      {/* Sidebar - Desktop (hidden while the quota tracker is fullscreen) */}
+      {!quotaFullscreenActive && (
+        <div className="hidden lg:flex p-3 pr-0">
+          <Sidebar />
+        </div>
+      )}
 
       {/* Sidebar - Mobile */}
       <div
@@ -108,7 +126,7 @@ export default function DashboardLayout({ children }) {
       <main className="flex flex-col flex-1 h-full min-w-0 relative transition-colors duration-300 isolate p-3">
         <Header onMenuClick={() => setSidebarOpen(true)} />
         <div className={`lg-scroll-region flex-1 overflow-y-auto custom-scrollbar ${pathname === "/dashboard/basic-chat" ? "" : "px-2 pb-8 pt-4 lg:px-4 lg:pt-5"} ${pathname === "/dashboard/basic-chat" ? "flex flex-col overflow-hidden" : ""}`}>
-          <div className={`${pathname === "/dashboard/basic-chat" ? "flex-1 w-full h-full flex flex-col" : "max-w-7xl mx-auto"}`}>{children}</div>
+          <div className={`${pathname === "/dashboard/basic-chat" ? "flex-1 w-full h-full flex flex-col" : quotaFullscreenActive ? "w-full" : "max-w-7xl mx-auto"}`}>{children}</div>
         </div>
       </main>
     </div>

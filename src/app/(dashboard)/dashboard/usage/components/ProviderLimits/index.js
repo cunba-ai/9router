@@ -49,6 +49,10 @@ import UsageCredentialModal from "./UsageCredentialModal";
 import { getScheduleSlotLabels } from "@/shared/services/quotaPingSchedule";
 import { USAGE_SUPPORTED_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
+import {
+  useQuotaFullscreen,
+  exitQuotaFullscreen,
+} from "@/shared/hooks/useQuotaFullscreen";
 import { translate } from "@/i18n/runtime";
 
 // Maps the stored providerSpecificData.authMethod to a human label for Kiro.
@@ -238,6 +242,7 @@ function glmWindowUsedPercent(quota, resetType) {
 
 export default function ProviderLimits() {
   const { copied, copy } = useCopyToClipboard();
+  const fullscreen = useQuotaFullscreen();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -757,6 +762,10 @@ export default function ProviderLimits() {
     window.localStorage.setItem(AUTO_REFRESH_STORAGE_KEY, String(autoRefresh));
   }, [autoRefresh, hasHydratedAutoRefresh]);
 
+  // Leaving the quota page while fullscreen: drop browser fullscreen and tell
+  // the layout to restore the sidebar, so it never stays hidden on other pages.
+  useEffect(() => () => exitQuotaFullscreen(), []);
+
   // Load auto-ping per-connection configs
   useEffect(() => {
     fetch("/api/settings", { cache: "no-store" })
@@ -1230,6 +1239,28 @@ export default function ProviderLimits() {
             {autoRefresh && <RefreshCountdown key={lastUpdated?.getTime?.() ?? 0} />}
           </button>
 
+          {/* Fullscreen toggle: browser fullscreen collapses the sidebar */}
+          {fullscreen.supported && (
+            <button
+              type="button"
+              onClick={fullscreen.toggle}
+              aria-pressed={fullscreen.active}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs text-text-muted transition-colors hover:text-text-primary lg-inset"
+              title={fullscreen.active ? translate("Exit fullscreen") : translate("Fullscreen")}
+            >
+              <span
+                className={`material-symbols-outlined ${
+                  fullscreen.active ? "text-primary" : "text-text-muted"
+                }`}
+                style={{ fontSize: "16px" }}
+              >
+                {fullscreen.active ? "fullscreen_exit" : "fullscreen"}
+              </span>
+              <span className="hidden text-text-primary sm:inline">
+                {fullscreen.active ? translate("Exit fullscreen") : translate("Fullscreen")}
+              </span>
+            </button>
+          )}
 
           {/* Refresh all button */}
           <button

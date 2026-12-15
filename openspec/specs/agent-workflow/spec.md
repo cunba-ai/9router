@@ -360,9 +360,22 @@ GLM（`glm` / `glm-cn`，仅体系 A：bigmodel.cn / z.ai 发放、API key 可�
 - **WHEN** 一个密钥设了每月 $10 上限、本周期已用 $3.20 且重置过 2 次；另一个密钥无限额；第三个密钥超限
 - **THEN** 卡片副标题汇总「N 个密钥 · M 个有限额」；有限额行显示已用 `$3.20 / 2`、上限 `$10.00 / 每月`、下次重置日期与进度条（32%），超限行带红色「已达限额」徽标且进度条红色；无限额密钥不出现在列表中，仅计入「个密钥无限制」汇总
 
+### Requirement: 配额跟踪器的全屏模式
+配额跟踪器页面（`ProviderLimits`）SHALL 在「自动刷新」按钮与「刷新全部」按钮之间渲染一个全屏切换按钮（仅当 `document.fullscreenEnabled` 时渲染，带 `aria-pressed`，图标 `fullscreen` / `fullscreen_exit`，文案 `Fullscreen` / `Exit fullscreen`，小屏只显示图标）。点击 SHALL 请求浏览器全屏（`document.documentElement.requestFullscreen()`，拒绝时静默）并派发 `quota-fullscreen-change` 事件；`DashboardLayout` SHALL 同时监听该事件与浏览器 `fullscreenchange`，全屏期间 SHALL 隐藏桌面侧边栏并放开内容的 `max-w-7xl` 居中限制（卡片网格铺满宽屏）。两处监听 SHALL 以 `document.fullscreenElement` 为准同步状态，事件声明与 DOM 实际状态不一致时以 DOM 为准，避免「已退出全屏但侧边栏仍隐藏」的卡死。退出路径 SHALL 覆盖：再次点击按钮、浏览器 Esc、离开 `/dashboard/quota` 路由（`ProviderLimits` 卸载时退出浏览器全屏并派发 `{active:false}`，`DashboardLayout` 在非配额路由重置状态）；退出后布局 SHALL 完全恢复（侧边栏与居中限制回来）。新增文案 SHALL 进入全部 34 个字典（zh-CN/zh-TW 中文，只追加不重排），并附 `tests/unit/quota-fullscreen.test.js`（纯函数 + 源码断言）。
+
+#### Scenario: 进入并退出全屏
+- **WHEN** 用户点击全屏按钮进入全屏，再点击一次退出
+- **THEN** 浏览器进入全屏，桌面侧边栏隐藏、内容占满宽度；再次点击后退出浏览器全屏，侧边栏与居中限制恢复原样
+
+#### Scenario: 浏览器层面退出
+- **WHEN** 用户在全屏中按 Esc（浏览器触发 `fullscreenchange`）
+- **THEN** 按钮状态、`DashboardLayout` 的侧边栏与内容宽度全部恢复，即使没有经过页面按钮
+
+#### Scenario: 全屏中离开配额页面
+- **WHEN** 用户在全屏状态下切换到其他路由
+- **THEN** 浏览器全屏被退出、布局状态被重置，其他页面不会出现侧边栏被隐藏的残留
+
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：
-  ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表
--->，格式同上：
   ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表
 -->
