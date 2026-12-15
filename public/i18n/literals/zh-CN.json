@@ -1651,5 +1651,12 @@
   "Use reset card": "使用重置卡",
   "expires": "过期",
   "Use one reset card for": "为以下账号使用一张重置卡：",
-  "Current usage": "当前该额度已用"
+  "Current usage": "当前该额度已用",
+  "9Router API keys": "9Router API 密钥",
+  "keys": "个密钥",
+  "limited": "有限额",
+  "No limited keys": "没有设置限额的密钥",
+  "unlimited keys": "个密钥无限制",
+  "Manage keys": "管理密钥",
+  "Refresh API key usage": "刷新 API 密钥用量"
 }

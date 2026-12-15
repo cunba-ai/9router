@@ -514,5 +514,13 @@
   "Use reset card": "Use reset card",
   "expires": "expires",
   "Use one reset card for": "Use one reset card for",
-  "Current usage": "Current usage"
+  "Current usage": "Current usage",
+  "9Router API keys": "9Router API keys",
+  "keys": "keys",
+  "limited": "limited",
+  "No limited keys": "No limited keys",
+  "unlimited keys": "unlimited keys",
+  "Manage keys": "Manage keys",
+  "Refresh API key usage": "Refresh API key usage",
+  "No API keys yet": "No API keys yet"
 }

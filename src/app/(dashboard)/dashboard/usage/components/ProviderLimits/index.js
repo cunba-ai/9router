@@ -41,6 +41,7 @@ import {
   QUOTA_SORT_OPTIONS,
 } from "./utils";
 import Card from "@/shared/components/Card";
+import GatewayKeysCard from "./GatewayKeysCard";
 import Button from "@/shared/components/Button";
 import { ConfirmModal, EditConnectionModal } from "@/shared/components";
 import AutoPingScheduleModal from "@/app/(dashboard)/dashboard/providers/[id]/AutoPingScheduleModal";
@@ -250,6 +251,9 @@ export default function ProviderLimits() {
   const [lastUpdated, setLastUpdated] = useState(null);
   const [hasHydratedAutoRefresh, setHasHydratedAutoRefresh] = useState(false);
   const [refreshingAll, setRefreshingAll] = useState(false);
+  const [gatewayKeys, setGatewayKeys] = useState([]);
+  const [gatewayKeysLoading, setGatewayKeysLoading] = useState(true);
+  const [gatewayKeysError, setGatewayKeysError] = useState(null);
   const [connectionsLoading, setConnectionsLoading] = useState(true);
   const [deletingId, setDeletingId] = useState(null);
   const [togglingId, setTogglingId] = useState(null);
@@ -656,6 +660,28 @@ export default function ProviderLimits() {
     };
   }, []);
 
+  // Gateway-side API keys (/api/keys) with their per-key limit meters.
+  const fetchGatewayKeys = useCallback(async () => {
+    setGatewayKeysLoading(true);
+    try {
+      const response = await fetch("/api/keys");
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      setGatewayKeys(data.keys || []);
+      setGatewayKeysError(null);
+    } catch (error) {
+      console.error("Error fetching gateway API keys:", error);
+      setGatewayKeysError(error.message || "Failed to fetch API keys");
+    } finally {
+      setGatewayKeysLoading(false);
+    }
+  }, []);
+
+  const refreshGatewayKeys = useCallback(() => {
+    // Not awaited: the key meter must not delay the provider quota refresh.
+    fetchGatewayKeys();
+  }, [fetchGatewayKeys]);
+
   const refreshAll = useCallback(async (force = false) => {
     if (refreshingAll) return;
 
@@ -668,6 +694,7 @@ export default function ProviderLimits() {
       force || conn.provider !== "claude" || tick % claudeEvery === 0;
 
     try {
+      refreshGatewayKeys();
       const visibleConnections = await fetchConnections(page);
 
       setLoading(buildLoadingState(visibleConnections));
@@ -690,7 +717,7 @@ export default function ProviderLimits() {
     } finally {
       setRefreshingAll(false);
     }
-  }, [refreshingAll, fetchConnections, fetchQuota, page]);
+  }, [refreshingAll, fetchConnections, fetchQuota, refreshGatewayKeys, page]);
 
   useEffect(() => {
     const initializeData = async () => {
@@ -713,8 +740,9 @@ export default function ProviderLimits() {
       setLastUpdated(new Date());
     };
 
+    refreshGatewayKeys();
     initializeData();
-  }, [fetchConnections, fetchQuota, page]);
+  }, [fetchConnections, fetchQuota, refreshGatewayKeys, page]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1213,6 +1241,17 @@ export default function ProviderLimits() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {/* Fixed gateway API-key card: always first, independent of the
+            provider/account filters, expiring-first sort and pagination. */}
+        <div className="md:col-span-2">
+          <GatewayKeysCard
+            keys={gatewayKeys}
+            loading={gatewayKeysLoading}
+            error={gatewayKeysError}
+            onRefresh={() => fetchGatewayKeys()}
+            refreshing={gatewayKeysLoading}
+          />
+        </div>
         {sortedConnections.map((conn) => {
           const quota = quotaData[conn.id];
           const isLoading = loading[conn.id];

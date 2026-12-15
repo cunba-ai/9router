@@ -345,7 +345,24 @@ GLM（`glm` / `glm-cn`，仅体系 A：bigmodel.cn / z.ai 发放、API key 可�
 - **WHEN** 用户在确认弹窗中确认使用某类型重置卡
 - **THEN** 前端选取该类型中最早到期的可用卡，POST reset-glm（带 resetType / recordId / grantType），服务端核对通过后调 /use（requestId 为 UUID），成功返回 `{ success: true }` 并强制刷新额度
 
+### Requirement: 配额跟踪器的固定 9Router API 密钥卡片
+配额跟踪器页面（`ProviderLimits`）SHALL 在连接卡片网格的第一个位置渲染一张固定的「9Router API 密钥」卡片（`GatewayKeysCard`，`md:col-span-2` 跨两列），其位置 SHALL NOT 受 provider 筛选、账号筛选、「即将过期优先」排序或分页影响。卡片数据 SHALL 来自 `GET /api/keys` 返回的 `limitStatus`（只展示 `limitStatus.limit` 存在的密钥），SHALL 在页面首次加载时拉取一次，并 SHALL 在与连接额度相同的统一刷新入口（`refreshAll`：手动刷新按钮 + 自动刷新定时器）重新拉取，且该拉取 SHALL NOT 阻塞（不 `await`）、SHALL NOT 并入按连接工作的 `fetchQuota`。每行展示：密钥名（带 Paused / Limit reached / Expired 徽标）、`role="progressbar"` 进度条（`ratio >= 1` 红、`>= KEY_LIMIT_WARN_RATIO` 琥珀、否则主色）、「已用 数值 / 本周期重置次数（0 显示 -）」、「上限 数值 / 周期 · 重置日期 · 有效期至」；空态分支 SHALL 覆盖无密钥（含跳转 `/dashboard/api-keys` 的「管理密钥」入口）与全部无限额两种，底部 SHALL 常驻「管理密钥」链接。所有 Tailwind 类名 SHALL 为完整字符串字面量（不得在类名字符串内 `${}` 插值）；新增文案 SHALL 进入全部 34 个字典（zh-CN/zh-TW 中文，只追加不重排），并附 `tests/unit/gateway-keys-card.test.js`（纯函数行为测试 + 源码断言）。
+
+#### Scenario: 固定卡片不受筛选与分页影响
+- **WHEN** 用户切换 provider 筛选、账号筛选、开启 expiring-first 或翻到第 2 页
+- **THEN** 「9Router API 密钥」卡片仍渲染在网格第一个位置、跨两列，内容不变
+
+#### Scenario: 随统一刷新更新
+- **WHEN** 用户点击「刷新全部」按钮或自动刷新定时器触发 `refreshAll`
+- **THEN** 密钥数据与连接额度同批重新拉取（不互相阻塞），卡片上的已用/进度条随之更新；页面首次加载也拉取一次
+
+#### Scenario: 有限额密钥的行内展示
+- **WHEN** 一个密钥设了每月 $10 上限、本周期已用 $3.20 且重置过 2 次；另一个密钥无限额；第三个密钥超限
+- **THEN** 卡片副标题汇总「N 个密钥 · M 个有限额」；有限额行显示已用 `$3.20 / 2`、上限 `$10.00 / 每月`、下次重置日期与进度条（32%），超限行带红色「已达限额」徽标且进度条红色；无限额密钥不出现在列表中，仅计入「个密钥无限制」汇总
+
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：
+  ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表
+-->，格式同上：
   ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表
 -->

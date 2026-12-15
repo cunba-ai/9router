@@ -311,5 +311,13 @@
   "expires": "過期",
   "Use one reset card for": "為以下帳號使用一張重置卡：",
   "This cannot be undone.": "此操作無法復原。",
-  "Current usage": "當前該額度已用"
+  "Current usage": "當前該額度已用",
+  "9Router API keys": "9Router API 金鑰",
+  "keys": "個金鑰",
+  "limited": "有限額",
+  "No limited keys": "沒有設定限額的金鑰",
+  "unlimited keys": "個金鑰無限制",
+  "Manage keys": "管理金鑰",
+  "Refresh API key usage": "重新整理 API 金鑰用量",
+  "No API keys yet": "還沒有 API 金鑰"
 }
