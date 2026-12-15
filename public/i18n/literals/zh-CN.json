@@ -1644,5 +1644,12 @@
   "Usage for this key is counted from now on. Past requests stay in the usage history.": "此密钥的用量从现在起重新计算，之前的请求仍保留在使用记录里。",
   "Requester": "请求者",
   "Limit": "上限",
-  "Used": "已用"
+  "Used": "已用",
+  "Reset cards": "重置卡",
+  "5-hour": "5 小时",
+  "Weekly": "本周",
+  "Use reset card": "使用重置卡",
+  "expires": "过期",
+  "Use one reset card for": "为以下账号使用一张重置卡：",
+  "Current usage": "当前该额度已用"
 }

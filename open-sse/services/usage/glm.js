@@ -5,11 +5,147 @@
 import { proxyAwareFetch } from "../../utils/proxyFetch.js";
 import { U } from "./shared.js";
 
-// GLM quota endpoints (region-aware) — url from registry transport.usage
-const GLM_QUOTA_URLS = {
+// GLM quota endpoints (region-aware) — url from registry transport.usage.
+// Exported so callers (the reset-card route) reuse the same source of truth.
+export const GLM_QUOTA_URLS = {
   international: U("glm").url,
   china: U("glm-cn").url,
 };
+
+// Reset-card ("报销卡"/额重置卡) endpoints, derived from the quota URL origin.
+// These are system A cards (granted by bigmodel.cn / z.ai, usable with the API
+// key); system B (zcode client idle 2h cards) lives on a separate control plane
+// and is intentionally not touched here.
+const GLM_RESET_CARD_PATH = "/api/biz/customer-package-reset";
+
+function resetCardUrls(quotaUrl) {
+  const origin = new URL(quotaUrl).origin;
+  return {
+    list: `${origin}${GLM_RESET_CARD_PATH}/list?targetType=PERSONAL`,
+    use: `${origin}${GLM_RESET_CARD_PATH}/use`,
+  };
+}
+
+/**
+ * Parse "YYYY-MM-DD HH:mm:ss" (no timezone) as UTC — community consensus for
+ * the GLM reset-card API. Returns an ISO string, or null when unparseable.
+ */
+export function parseGlmResetCardExpireTime(value) {
+  if (typeof value !== "string") return null;
+  const m = value.match(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  if (!m) {
+    const fallback = new Date(value);
+    return Number.isFinite(fallback.getTime()) ? fallback.toISOString() : null;
+  }
+  const parsed = new Date(`${value.replace(" ", "T")}Z`);
+  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
+}
+
+function normalizeResetCard(card, nowMs) {
+  if (!card || typeof card !== "object") return null;
+  const recordId = Number(card.recordId);
+  if (!Number.isFinite(recordId)) return null;
+  const expireTime = parseGlmResetCardExpireTime(card.expireTime);
+  const expired = expireTime !== null && new Date(expireTime).getTime() <= nowMs;
+  return {
+    recordId,
+    grantType: typeof card.grantType === "string" ? card.grantType : "",
+    expireTime,
+    // The API flag alone is not enough: expired cards still report up with
+    // available:true in some payloads, so an elapsed expiry forces false.
+    available: card.available === true && !expired,
+  };
+}
+
+function normalizeResetCardList(cards, nowMs) {
+  if (!Array.isArray(cards)) return [];
+  return cards.map((c) => normalizeResetCard(c, nowMs)).filter(Boolean);
+}
+
+/**
+ * Fetch GLM reset cards (5h + weekly buckets). Never throws: any failure is
+ * reported as null so the usage/quotas read is unaffected.
+ */
+export async function fetchGlmResetCards(apiKey, quotaUrl, proxyOptions = null) {
+  const { list } = resetCardUrls(quotaUrl);
+  try {
+    const response = await proxyAwareFetch(
+      list,
+      {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          Accept: "application/json",
+        },
+      },
+      proxyOptions,
+    );
+    if (!response.ok) return null;
+    const json = await response.json();
+    if (!json || json.code !== 200 || json.success !== true || !json.data) return null;
+    const nowMs = Date.now();
+    return {
+      fiveHour: normalizeResetCardList(json.data.fiveHourResets, nowMs),
+      week: normalizeResetCardList(json.data.weekResets, nowMs),
+    };
+  } catch (error) {
+    console.warn(`[GLM] reset-card list fetch failed: ${error.message}`);
+    return null;
+  }
+}
+
+/**
+ * Use one reset card. Returns { ok, data?, status?, error? } — caller maps to
+ * HTTP. This consumes the card irreversibly upstream.
+ */
+export async function consumeGlmResetCard(apiKey, quotaUrl, { resetType, recordId, grantType }, proxyOptions = null) {
+  const { use } = resetCardUrls(quotaUrl);
+  let response;
+  try {
+    response = await proxyAwareFetch(
+      use,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          targetType: "PERSONAL",
+          resetType,
+          recordId,
+          grantType,
+          requestId: crypto.randomUUID(),
+        }),
+      },
+      proxyOptions,
+    );
+  } catch (error) {
+    return { ok: false, status: 502, error: `GLM reset-card request failed: ${error.message}` };
+  }
+
+  let json = null;
+  try {
+    json = await response.json();
+  } catch {
+    json = null;
+  }
+
+  if (response.ok && json && json.code === 200 && json.success === true) {
+    return { ok: true };
+  }
+
+  const upstreamCode = Number(json?.code);
+  const message = (typeof json?.msg === "string" && json.msg.trim()) || `upstream code ${json?.code ?? response.status}`;
+  // 401/1001 are auth-class upstream failures (bad/expired key) — 502 keeps
+  // the dashboard error generic without leaking the key.
+  const status = upstreamCode === 401 || upstreamCode === 1001 || response.status === 401
+    ? 502
+    : upstreamCode === 404 || upstreamCode === 400 || upstreamCode === 403 || upstreamCode === 429 || response.status === 400
+      ? 400
+      : 502;
+  return { ok: false, status, error: message };
+}
 
 /**
  * Parse the GLM quota API response — shared by pasted API keys and
@@ -69,29 +205,47 @@ export async function getGlmUsage(apiKey, provider, proxyOptions = null) {
   const region = provider === "glm-cn" ? "china" : "international";
   const quotaUrl = GLM_QUOTA_URLS[region];
 
-  try {
-    const response = await proxyAwareFetch(
-      quotaUrl,
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          Accept: "application/json",
+  // Usage and reset cards run in parallel; a card-list failure must never
+  // affect the quota display, so its result stays null on any error.
+  const [usageResult, cardsResult] = await Promise.allSettled([
+    (async () => {
+      const response = await proxyAwareFetch(
+        quotaUrl,
+        {
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            Accept: "application/json",
+          },
         },
-      },
-      proxyOptions,
-    );
+        proxyOptions,
+      );
 
-    if (!response.ok) {
-      if (response.status === 401) {
-        return { message: "GLM API key invalid or expired." };
+      if (!response.ok) {
+        if (response.status === 401) {
+          return { message: "GLM API key invalid or expired." };
+        }
+        return { message: `GLM quota API error (${response.status}).` };
       }
-      return { message: `GLM quota API error (${response.status}).` };
-    }
 
-    const json = await response.json();
-    const { plan, quotas } = parseGlmQuotaResponse(json);
-    return { plan, quotas };
-  } catch (error) {
-    return { message: `GLM error: ${error.message}` };
+      const json = await response.json();
+      const { plan, quotas } = parseGlmQuotaResponse(json);
+      return { plan, quotas };
+    })(),
+    fetchGlmResetCards(apiKey, quotaUrl, proxyOptions),
+  ]);
+
+  let usage;
+  if (usageResult.status === "fulfilled") {
+    usage = usageResult.value;
+  } else {
+    usage = { message: `GLM error: ${usageResult.reason?.message || "unknown error"}` };
   }
+
+  if (usage.message || usageResult.status === "rejected") return usage;
+
+  // Attach reset cards only when both the usage read and the card read succeeded.
+  if (cardsResult.status === "fulfilled" && cardsResult.value) {
+    usage.resetCards = cardsResult.value;
+  }
+  return usage;
 }

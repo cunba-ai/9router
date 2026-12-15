@@ -435,6 +435,67 @@ describe("dashboard guard provider switch access", () => {
   });
 });
 
+describe("dashboard guard protects GLM reset-card route", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.NINEROUTER_PEER_TOKEN = PEER_TOKEN;
+    mocks.getSettings.mockResolvedValue({ requireLogin: true });
+    mocks.validateApiKey.mockResolvedValue(false);
+    mocks.getConsistentMachineId.mockResolvedValue("cli-token");
+    mocks.verifyDashboardAuthToken.mockResolvedValue(false);
+  });
+
+  it("rejects /api/usage/<id>/reset-glm without auth (deny-by-default /api/*)", async () => {
+    const response = await proxy(request("/api/usage/glm-1/reset-glm", {
+      host: "router.example.com",
+    }));
+
+    expect(response.status).toBe(401);
+    expect(response.body.error).toBe("Unauthorized");
+  });
+
+  it("rejects /api/usage/<id>/reset-glm on loopback without JWT when requireLogin=true", async () => {
+    const response = await proxy(localRequest("/api/usage/glm-1/reset-glm", {
+      host: "localhost:20128",
+      origin: "http://localhost:20128",
+    }));
+
+    expect(response.status).toBe(401);
+    expect(response.body.error).toBe("Unauthorized");
+  });
+
+  it("allows /api/usage/<id>/reset-glm with a valid CLI token", async () => {
+    const response = await proxy(request("/api/usage/glm-1/reset-glm", {
+      host: "router.example.com",
+      "x-9r-cli-token": "cli-token",
+    }));
+
+    expect(response).toBe(mocks.nextResponse);
+  });
+
+  it("allows /api/usage/<id>/reset-glm with a valid dashboard JWT", async () => {
+    mocks.verifyDashboardAuthToken.mockResolvedValue(true);
+
+    const response = await proxy(localRequest("/api/usage/glm-1/reset-glm", {
+      host: "localhost:20128",
+    }));
+
+    expect(response).toBe(mocks.nextResponse);
+    expect(mocks.verifyDashboardAuthToken).toHaveBeenCalled();
+  });
+
+  it("allows /api/usage/<id>/reset-glm when requireLogin is disabled", async () => {
+    mocks.getSettings.mockResolvedValue({ requireLogin: false });
+
+    const response = await proxy(localRequest("/api/usage/glm-1/reset-glm", {
+      host: "localhost:20128",
+      origin: "http://localhost:20128",
+    }));
+
+    expect(response).toBe(mocks.nextResponse);
+  });
+});
+
 describe("dashboard guard helpers", () => {
   it("extracts bearer API keys before x-api-key", () => {
     const apiRequest = request("/v1/chat/completions", {

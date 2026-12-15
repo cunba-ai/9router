@@ -303,5 +303,13 @@
   "Usage for this key is counted from now on. Past requests stay in the usage history.": "此金鑰的用量從現在起重新計算，之前的請求仍保留在使用紀錄裡。",
   "Requester": "請求者",
   "Limit": "上限",
-  "Used": "已用"
+  "Used": "已用",
+  "Reset cards": "重置卡",
+  "5-hour": "5 小時",
+  "Weekly": "本週",
+  "Use reset card": "使用重置卡",
+  "expires": "過期",
+  "Use one reset card for": "為以下帳號使用一張重置卡：",
+  "This cannot be undone.": "此操作無法復原。",
+  "Current usage": "當前該額度已用"
 }

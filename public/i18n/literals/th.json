@@ -1618,5 +1618,12 @@
   "Usage for this key is counted from now on. Past requests stay in the usage history.": "Usage for this key is counted from now on. Past requests stay in the usage history.",
   "Requester": "Requester",
   "Limit": "Limit",
-  "Used": "Used"
+  "Used": "Used",
+  "Reset cards": "Reset cards",
+  "5-hour": "5-hour",
+  "Weekly": "Weekly",
+  "Use reset card": "Use reset card",
+  "expires": "expires",
+  "Use one reset card for": "Use one reset card for",
+  "Current usage": "Current usage"
 }

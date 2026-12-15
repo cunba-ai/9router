@@ -48,6 +48,7 @@ import UsageCredentialModal from "./UsageCredentialModal";
 import { getScheduleSlotLabels } from "@/shared/services/quotaPingSchedule";
 import { USAGE_SUPPORTED_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
+import { translate } from "@/i18n/runtime";
 
 // Maps the stored providerSpecificData.authMethod to a human label for Kiro.
 // Values come from the Kiro connect flows: builder-id/idc (device code),
@@ -187,6 +188,53 @@ function formatTimeRemaining(value) {
   return days > 0 ? `${days}d ${hours}h` : `${hours}h`;
 }
 
+// GLM reset cards (system A: bigmodel.cn / z.ai grants usable with the API key)
+const GLM_RESET_PROVIDERS = new Set(["glm", "glm-cn"]);
+
+const GLM_RESET_WINDOWS = [
+  { resetType: "FIVE_HOUR", bucket: "fiveHour", label: "5-hour" },
+  { resetType: "WEEK", bucket: "week", label: "Weekly" },
+];
+
+function glmAvailableCards(resetCards, bucket) {
+  const list = resetCards?.[bucket];
+  if (!Array.isArray(list)) return [];
+  const now = Date.now();
+  return list.filter(
+    (card) => card && card.available === true && (!card.expireTime || new Date(card.expireTime).getTime() > now),
+  );
+}
+
+// "First granted, first used": spend the earliest-expiring available card.
+function pickEarliestGlmCard(cards) {
+  if (!cards.length) return null;
+  return [...cards].sort((a, b) => {
+    const aTime = a.expireTime ? new Date(a.expireTime).getTime() : Number.POSITIVE_INFINITY;
+    const bTime = b.expireTime ? new Date(b.expireTime).getTime() : Number.POSITIVE_INFINITY;
+    return aTime - bTime;
+  })[0];
+}
+
+function formatGlmCardExpiry(card) {
+  if (!card?.expireTime) return "";
+  const date = new Date(card.expireTime);
+  if (!Number.isFinite(date.getTime())) return "";
+  return date.toLocaleString(undefined, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+// Percent already burned in the matching usage window (best effort).
+function glmWindowUsedPercent(quota, resetType) {
+  if (!quota?.quotas) return null;
+  const entry = Object.values(quota.quotas).find((row) => {
+    const name = String(row?.name || "").toLowerCase();
+    return resetType === "WEEK"
+      ? name.includes("week")
+      : !name.includes("week") && (name.includes("session") || name.includes("5h") || name.includes("5 h"));
+  });
+  const used = Number(entry?.used);
+  return Number.isFinite(used) ? Math.round(used) : null;
+}
+
 export default function ProviderLimits() {
   const { copied, copy } = useCopyToClipboard();
   const searchParams = useSearchParams();
@@ -208,6 +256,8 @@ export default function ProviderLimits() {
   const [resettingLimitId, setResettingLimitId] = useState(null);
   const [resetConfirmState, setResetConfirmState] = useState(null);
   const [resetCreditsState, setResetCreditsState] = useState(null);
+  const [glmResetConfirmState, setGlmResetConfirmState] = useState(null);
+  const [resettingGlmId, setResettingGlmId] = useState(null);
   const resetCreditsPanelRef = useRef(null);
   useDialogBehavior({
     isOpen: Boolean(resetCreditsState),
@@ -449,6 +499,47 @@ export default function ProviderLimits() {
       setResetCreditsState({ connection, loading: false, error: error.message || "Failed to load Codex reset credits", data: null });
     }
   }, []);
+
+  // Spend one GLM reset card (irreversible). The card that expires earliest is
+  // used first, matching the official "oldest grant first" behavior.
+  const handleConfirmGlmReset = useCallback(
+    async (connection, resetType) => {
+      if (!connection || resettingGlmId) return;
+      const quota = quotaData[connection.id];
+      const bucket = resetType === "WEEK" ? "week" : "fiveHour";
+      const cards = glmAvailableCards(quota?.raw?.resetCards, bucket);
+      const card = pickEarliestGlmCard(cards);
+      if (!card) return;
+
+      setResettingGlmId(connection.id);
+      setErrors((prev) => ({ ...prev, [connection.id]: null }));
+
+      try {
+        const response = await fetch(`/api/usage/${connection.id}/reset-glm`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            resetType: resetType === "WEEK" ? "WEEK" : "FIVE_HOUR",
+            recordId: card.recordId,
+            grantType: card.grantType || "",
+          }),
+        });
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok || result.success !== true) {
+          throw new Error(result.error || result.message || "Failed to use reset card");
+        }
+
+        await fetchQuota(connection.id, connection.provider, { force: true });
+        setLastUpdated(new Date());
+      } catch (error) {
+        setErrors((prev) => ({ ...prev, [connection.id]: error.message || "Failed to use reset card" }));
+      } finally {
+        setResettingGlmId(null);
+      }
+    },
+    [fetchQuota, resettingGlmId, quotaData],
+  );
 
   const handleDeleteConnection = useCallback(
     async (id) => {
@@ -1134,8 +1225,18 @@ export default function ProviderLimits() {
           const resetLabel = isCodex ? "Codex reset credit" : "Claude limit reset";
           const resetCreditCount = getCodexResetCreditCount(quota);
           const isResettingLimit = resettingLimitId === conn.id;
+          const isResettingGlm = resettingGlmId === conn.id;
           const rowBusy = deletingId === conn.id || togglingId === conn.id || isResettingLimit;
           const rawQuotas = quota?.quotas || [];
+          // GLM reset cards: render only when at least one usable card exists
+          const glmResetRows = GLM_RESET_PROVIDERS.has(conn.provider)
+            ? GLM_RESET_WINDOWS.map(({ resetType, bucket, label }) => {
+              const cards = glmAvailableCards(quota?.raw?.resetCards, bucket);
+              const next = pickEarliestGlmCard(cards);
+              return next ? { resetType, label, count: cards.length, next } : null;
+            }).filter(Boolean)
+            : [];
+          const glmHasUsableCards = glmResetRows.length > 0;
           const visibleQuotas = filterQuotasByVisibility(conn.provider, rawQuotas, quotaVisibility);
           const hiddenQuotaRows = getHiddenQuotaRows(conn.provider, rawQuotas, quotaVisibility);
           const usageCredential = AI_PROVIDERS?.[conn.provider]?.usageCredential;
@@ -1400,6 +1501,35 @@ export default function ProviderLimits() {
                     onHideQuota={(quotaRow) => handleHideQuota(conn.provider, quotaRow)}
                   />
                 ) : null}
+                {glmHasUsableCards && !isLoading && (
+                  <div className="mt-2 flex flex-col gap-1 rounded-lg border border-black/10 px-2 py-1.5 dark:border-white/10">
+                    <span className="text-[11px] font-medium text-text-muted">
+                      {translate("Reset cards")}
+                    </span>
+                    {glmResetRows.map((row) => {
+                      const busy = isResettingGlm;
+                      return (
+                        <div key={row.resetType} className="flex min-w-0 items-center justify-between gap-2">
+                          <span className="min-w-0 truncate text-[11px] text-text-muted">
+                            {`${translate(row.label)} x${row.count}`}
+                            {row.next.expireTime ? ` · ${formatGlmCardExpiry(row.next)} ${translate("expires")}` : ""}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setGlmResetConfirmState({ connection: conn, resetType: row.resetType, count: row.count })}
+                            disabled={busy || isLoading || rowBusy}
+                            className="flex h-6 shrink-0 items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            <span className={`material-symbols-outlined text-[13px] ${busy ? "animate-spin" : ""}`}>
+                              {busy ? "progress_activity" : "restart_alt"}
+                            </span>
+                            {translate("Reset")}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
                 {usageCredential && !isLoading && rawQuotas.length === 0 && (
                   <div className="flex flex-col items-center justify-center gap-2 py-5 text-center">
                     <span className="material-symbols-outlined text-[26px] text-text-muted">
@@ -1594,6 +1724,25 @@ export default function ProviderLimits() {
         cancelText="Cancel"
         variant="danger"
         loading={Boolean(resettingLimitId)}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(glmResetConfirmState)}
+        onClose={() => {
+          if (!resettingGlmId) setGlmResetConfirmState(null);
+        }}
+        onConfirm={async () => {
+          const { connection, resetType } = glmResetConfirmState || {};
+          setGlmResetConfirmState(null);
+          if (!connection) return;
+          await handleConfirmGlmReset(connection, resetType);
+        }}
+        title={translate("Use reset card")}
+        message={`${translate("Use one reset card for")} ${getConnectionLabel(glmResetConfirmState?.connection || {}) || "this account"}. ${translate("This cannot be undone.")}${glmResetConfirmState ? ` ${translate("Current usage")}: ${glmWindowUsedPercent(quotaData[glmResetConfirmState.connection?.id], glmResetConfirmState.resetType) ?? "-"}%.` : ""}`}
+        confirmText={translate("Reset")}
+        cancelText={translate("Cancel")}
+        variant="danger"
+        loading={Boolean(resettingGlmId)}
       />
 
       {resetCreditsState && (

@@ -330,6 +330,21 @@ API 密钥管理页（宽屏表格）SHALL 采用 8 列网格：Name | Key | Lim
 - **WHEN** 一个密钥在本周期重置 2 次（usageResetCount = 2、periodKey 为本周期起点）后日历进入下一周期
 - **THEN** 无需任何定时任务，GET /api/keys 返回的 limitStatus.resetCount 即为 0；用户在新周期内再次重置后计数从 1 重新累计；reset 为 never 的密钥计数持续累计且周期键恒为 `"never"`
 
+### Requirement: GLM 重置卡的展示与手动使用
+GLM（`glm` / `glm-cn`，仅体系 A：bigmodel.cn / z.ai 发放、API key 可操作的控制面）的额度跟踪 SHALL 在用量查询时顺带查询重置卡列表（与用量请求并行），且重置卡查询失败 SHALL NOT 影响额度展示（失败时结果置空/缺省）。卡片经 `/api/usage/[connectionId]` 原样透传给前端；手动使用一张重置卡 SHALL 走独立路由（`POST /api/usage/[connectionId]/reset-glm`），服务端 SHALL 先调 list 接口核对该卡确实在对应桶里且可用（available 且未过期）才调用上游 /use，`grantType` SHALL 从 list 原样带回；使用是**不可逆消耗**，前端 SHALL 先经确认弹窗（说明类型、不可逆、当前已用百分比），成功后强制刷新额度。卡片过期判定：`expireTime`（无时区）按 UTC 解析，早于等于当前时间即视为不可用，无论接口 `available` 取值。该路由位于 `/api/*` 下，受仪表盘鉴权 deny-by-default 规则保护（测试锁定）。
+
+#### Scenario: 卡查询失败不影响额度
+- **WHEN** 重置卡 list 请求网络失败或返回业务错误（code != 200）
+- **THEN** 用量响应仍包含 plan 与 quotas，响应中不含 resetCards（或为 null），前端额度表格照常渲染
+
+#### Scenario: 服务端核对拦截失效卡
+- **WHEN** 客户端提交的 recordId 不在 list 对应桶中、或已用/已过期
+- **THEN** 路由返回 400 且不调用上游 /use
+
+#### Scenario: 确认后成功使用
+- **WHEN** 用户在确认弹窗中确认使用某类型重置卡
+- **THEN** 前端选取该类型中最早到期的可用卡，POST reset-glm（带 resetType / recordId / grantType），服务端核对通过后调 /use（requestId 为 UUID），成功返回 `{ success: true }` 并强制刷新额度
+
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：
   ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表
