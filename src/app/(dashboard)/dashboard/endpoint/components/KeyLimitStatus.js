@@ -40,11 +40,11 @@ export function KeyLimitMeter({ status }) {
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={pct}
-              className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-black/5 dark:bg-white/10"
+              className="h-1.5 w-14 min-w-6 shrink overflow-hidden rounded-full bg-black/5 dark:bg-white/10"
             >
               <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
             </div>
-            <span className="truncate tabular-nums">
+            <span className="shrink-0 whitespace-nowrap tabular-nums">
               {formatLimitAmount(limit.type, used, { unit: false })} / {formatLimitAmount(limit.type, limit.value)}
             </span>
           </div>

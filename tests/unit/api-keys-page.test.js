@@ -189,11 +189,14 @@ describe("api-keys page wiring", () => {
   });
 
   it("renders a compact 6-column row with a single-line key", () => {
-    // Six tracks (five flexible + the actions track). Pin the SHAPE, not the fr
-    // ratios: the ratios are a tuning knob that changed twice in review.
+    // Six tracks, the last being the auto-sized actions track. Pin the SHAPE only:
+    // widths and units (fr / px minimums) are a tuning knob that changed several
+    // times in review to stop columns overlapping.
     const rowGrid = clientSource.match(/const ROW_GRID = "([^"]+)"/)?.[1] ?? "";
-    expect(rowGrid.match(/minmax\(0,[\d.]+fr\)/g)).toHaveLength(5);
-    expect(rowGrid.endsWith("_auto]")).toBe(true);
+    expect(rowGrid).toContain("grid-cols-[");
+    const template = rowGrid.match(/grid-cols-\[([^\]]+)\]/)?.[1] ?? "";
+    expect(template.split("_")).toHaveLength(6);
+    expect(template.endsWith("_auto")).toBe(true);
     // header: 6 columns, no separate Limits header
     const header = clientSource.match(/<span>Name<\/span>[\s\S]*?<span className="text-right">Actions<\/span>/)?.[0];
     expect(header).toBeDefined();

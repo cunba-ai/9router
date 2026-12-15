@@ -26,7 +26,7 @@ const STATUS_CHIP_LABELS = { all: "All", active: "Active", paused: "Paused", res
 const STATUS_CHIPS = API_KEY_STATUS_FILTERS.map((value) => ({ value, label: STATUS_CHIP_LABELS[value] }));
 
 // 6 columns: Name | Key | Status (incl. limits) | Access | Created | Actions
-const ROW_GRID = "grid grid-cols-[minmax(0,1.25fr)_minmax(0,1.6fr)_minmax(0,1.25fr)_minmax(0,1.3fr)_minmax(0,0.75fr)_auto]";
+const ROW_GRID = "grid grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,1.35fr)_minmax(150px,1.1fr)_minmax(0,0.7fr)_auto]";
 
 const maskKey = (fullKey) => {
   if (!fullKey || fullKey.length <= 10) return fullKey || "";
@@ -84,7 +84,7 @@ function ApiKeyRow({ apiKeyProp: key, layout, revealed, copied, copy, onToggleVi
       </div>
 
       {/* Status (incl. limits): never empty */}
-      <div className="flex min-w-0 flex-col items-start gap-1">
+      <div className="flex w-full min-w-0 flex-col items-start gap-1">
         {isPaused && (
           <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">Paused</span>
         )}
@@ -97,7 +97,7 @@ function ApiKeyRow({ apiKeyProp: key, layout, revealed, copied, copy, onToggleVi
       </div>
 
       {/* Access: ONE compact line — summary chip opens the drawer */}
-      <div className="flex items-center whitespace-nowrap">
+      <div className="flex min-w-0 items-center whitespace-nowrap">
         {isRestricted ? (
           <Tooltip text={allowCount > 0 ? (key.access.allow.length > 1 ? key.access.allow.join("\n") : key.access.allow[0]) : undefined}>
             <button
