@@ -9,9 +9,13 @@ import Badge from "@/shared/components/Badge";
 import { isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS } from "@/shared/constants/providers";
 import Select from "@/shared/components/Select";
 import AzureDeploymentPoolFields from "@/shared/components/AzureDeploymentPoolFields";
+import UsageCredentialFields from "@/shared/components/UsageCredentialFields";
 import { getAzureDeploymentPool, parseAzureDeploymentNames } from "open-sse/providers/azureDeployment.js";
 
 export default function EditConnectionModal({ isOpen, connection, proxyPools, onSave, onClose, onReconnect }) {
+  // Registry-declared per-connection quota credential (cloud AK/SK), same
+  // declaration the add-connection dialog and the quota card use. Write-only:
+  // blank fields keep whatever is stored.
   const [formData, setFormData] = useState({
     name: "",
     priority: 1,
@@ -30,14 +34,20 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
   const [awsData, setAwsData] = useState({ profile: "", region: "", accessKeyId: "", sessionToken: "" });
   const [clearAwsSessionToken, setClearAwsSessionToken] = useState(false);
   const [region, setRegion] = useState("");
+  const [usageCredData, setUsageCredData] = useState({});
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
   const [validating, setValidating] = useState(false);
   const [validationResult, setValidationResult] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  const usageCredential = connection ? AI_PROVIDERS?.[connection.provider]?.usageCredential || null : null;
   useEffect(() => {
     if (connection) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the whole form when a connection is opened
+      setUsageCredData(
+        Object.fromEntries((AI_PROVIDERS?.[connection.provider]?.usageCredential?.fields || []).map((field) => [field.key, ""])),
+      );
       setFormData({
         name: connection.name || "",
         priority: connection.priority || 1,
@@ -209,6 +219,22 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
       if (providerRegions && region) {
         updates.providerSpecificData = buildRegionSpecificData();
       }
+      // Quota credential: merge only filled keys (blank = keep stored value).
+      // Spread over the existing blob so proxy/region settings survive.
+      if (usageCredential) {
+        const usageFields = {};
+        for (const field of usageCredential.fields || []) {
+          const value = (usageCredData[field.key] || "").trim();
+          if (value) usageFields[field.key] = value;
+        }
+        if (Object.keys(usageFields).length) {
+          updates.providerSpecificData = {
+            ...(connection.providerSpecificData || {}),
+            ...(updates.providerSpecificData || {}),
+            ...usageFields,
+          };
+        }
+      }
       
       await onSave(updates);
     } finally {
@@ -264,6 +290,20 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
               </Badge>
             )}
           </>
+        )}
+
+        {usageCredential && (
+          <div className="bg-sidebar/50 p-4 rounded-lg border border-accent/20">
+            <h3 className="font-semibold mb-3 text-sm">{usageCredential.title}</h3>
+            <p className="text-xs text-text-muted mb-3">{usageCredential.prompt}</p>
+            <div className="flex flex-col gap-3">
+              <UsageCredentialFields
+                fields={usageCredential.fields}
+                values={usageCredData}
+                onChange={(key, value) => setUsageCredData((prev) => ({ ...prev, [key]: value }))}
+              />
+            </div>
+          </div>
         )}
 
         {isAzure && (
