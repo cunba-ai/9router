@@ -26,6 +26,7 @@ function rowToKey(row) {
     access: keyAccessFromColumns(row.accessRestricted, row.accessAllow),
     limit: limitFromColumns(row),
     expiresAt: row.expiresAt || null,
+    usageResetAt: row.usageResetAt || null,
   };
 }
 
@@ -106,14 +107,34 @@ export async function validateApiKey(key) {
   return row.isActive === 1 || row.isActive === true;
 }
 
-/** Spend of `key` in its limit's current reset period: { cost, tokens }. */
-export async function getApiKeyPeriodUsage(key, reset, now = new Date()) {
+/**
+ * Spend of `key` in its limit's current reset period: { cost, tokens }.
+ * `usageResetAt` (the "Reset usage" marker) moves the effective start to the
+ * LATER of the period start and the marker; a marker in the future counts
+ * from now (usage 0). With reset "never" the marker alone is the start.
+ */
+export async function getApiKeyPeriodUsage(key, reset, now = new Date(), usageResetAt = null) {
   const db = await getAdapter();
   const { start } = limitPeriodBounds(reset, now);
+  let startIso = start ? start.toISOString() : null;
+  const marker = usageResetAt ? new Date(usageResetAt) : null;
+  if (marker && !Number.isNaN(marker.getTime())) {
+    const markerIso = marker.toISOString();
+    if (!startIso || markerIso > startIso) startIso = markerIso;
+    if (marker > now) startIso = now.toISOString();
+  }
   const row = db.get(
     `SELECT COALESCE(SUM(cost), 0) AS cost, COALESCE(SUM(promptTokens + completionTokens), 0) AS tokens
-     FROM usageHistory WHERE apiKey = ?${start ? " AND timestamp >= ?" : ""}`,
-    start ? [key, start.toISOString()] : [key]
+     FROM usageHistory WHERE apiKey = ?${startIso ? " AND timestamp >= ?" : ""}`,
+    startIso ? [key, startIso] : [key]
   );
   return { cost: row?.cost || 0, tokens: row?.tokens || 0 };
+}
+
+/** Stamp the usage-reset marker; returns the ISO instant, or null if absent. */
+export async function resetApiKeyUsage(id) {
+  const db = await getAdapter();
+  const now = new Date().toISOString();
+  const res = db.run(`UPDATE apiKeys SET usageResetAt = ? WHERE id = ?`, [now, id]);
+  return (res?.changes ?? 0) > 0 ? now : null;
 }

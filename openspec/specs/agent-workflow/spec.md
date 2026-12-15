@@ -270,6 +270,36 @@ API 密钥管理 SHALL 作为独立菜单页 `/dashboard/api-keys`（导航项 "
 - **WHEN** 用户查看任意密钥行（宽屏表格或窄屏卡片）
 - **THEN** 显示/复制、编辑、暂停/恢复开关与删除按钮均直接可见（不依赖 hover）；暂停与删除分别弹出确认框，限制访问复用既有确认流程
 
+### Requirement: 重置密钥用量
+API 密钥管理页 SHALL 为设置了限额的密钥提供"重置用量"操作：行操作区（仅当 `key.limit` 存在时）显示 `restart_alt` 图标按钮（aria-label 与 title 均含可翻译的 "Reset usage" 与密钥名），点击后沿用既有确认弹窗模式（标题 "Reset usage"，subject 为密钥名，文案 "Usage for this key is counted from now on. Past requests stay in the usage history."），确认后 `POST /api/keys/[id]/reset-usage`。重置 SHALL 以标记实现：`apiKeys` 表新增可空的 `usageResetAt` 列（新版本化迁移，不改动旧迁移；`SCHEMA_VERSION` 同步 +1），`resetApiKeyUsage(id)` 只盖时间戳，SHALL NOT 删除任何 usageHistory 记录；`getApiKeyPeriodUsage` 的有效起算点 SHALL 取"周期起点"与 `usageResetAt` 中较晚者（标记在未来时按现在起算，用量为 0；reset 为 never 时仅以标记为起点）；所有计算密钥已用量的调用方（GET /api/keys 的 limitStatus 与 /v1 的限额闸口 `checkKeyLimits`）SHALL 传入该标记，重置后闸口立即放行。路由 SHALL 返回与 GET /api/keys 每行相同结构的 limitStatus，且与其他 /api/keys 路由一样处于 dashboard 鉴权（/api/* 默认拒绝）之后。新增用户可见文案 SHALL 进入全部 34 个字典（zh-CN/zh-TW 为真实中文）。
+
+#### Scenario: 超限密钥重置后立即恢复
+- **WHEN** 一个密钥本月已用超过其限额（/v1 返回 429），用户在密钥页点击"重置用量"并确认
+- **THEN** 路由盖下 `usageResetAt = now` 并返回 `used: 0`、`blocked: false` 的 limitStatus；同一密钥的下一次 /v1 请求不再被限额闸口拦截；usageHistory 中的历史记录原样保留
+
+#### Scenario: 按钮仅在设有限额时出现
+- **WHEN** 用户查看密钥行操作区
+- **THEN** 仅有 `limit` 的密钥显示重置按钮；无限额密钥不显示；点击后先弹确认框，确认才发起 POST 并用响应中的 limitStatus 原地更新该行用量条（无需整页刷新）
+
+#### Scenario: 标记晚于周期起点时按标记起算
+- **WHEN** 密钥限额为月度周期且 `usageResetAt` 位于本月内、晚于月初
+- **THEN** 周期用量只统计时间戳晚于标记的记录；标记早于周期起点（如上月盖的标记）时按月初起算；reset 为 never 时仅以标记为起算点
+
+### Requirement: 请求详情的请求者列
+Usage → Details 标签页 SHALL 增加 "Requester" 列，紧随 "Model" 列之后（表头、单元格与加载/空态行的 colSpan 9→10）。请求者 SHALL 为请求时刻 API 密钥名称的快照（`buildRequestDetail` 增加 `apiKeyName: base.apiKeyName ?? null`），SHALL NOT 存储原始密钥；`open-sse/handlers/chatCore.js` 及其所有 detail 写入路径（nonStreamingHandler、streamingHandler 的初始与完成写入、sseToJsonHandler 的 ctx）SHALL 传入该名称。名称解析 SHALL 由 `apiKeysRepo.getApiKeyName(key)` 提供（按原始密钥做进程内缓存，TTL 约 60 秒，缓存 SHALL 有条目上限、永不无界增长；密钥未知或未发送时返回 null 并缓存未命中）。request-details API SHALL 在红action（删除 request/providerRequest/providerResponse/response 载荷）的同时保留 `apiKeyName` 元数据；单元格有值时以 font-medium、max-w-[160px] 截断并带完整 title 显示，为 null 时显示弱化的 "—"。新增文案 SHALL 进入全部 34 个字典（zh-CN "请求者"，zh-TW "請求者"）。
+
+#### Scenario: 详情行显示请求者
+- **WHEN** 一个携带有效 API 密钥的请求被记录到请求详情
+- **THEN** Details 表的 Requester 列显示该密钥的名称快照（不是密钥本身，也不是 id）；无密钥（requireApiKey 关闭且未发送）或未知密钥的请求该列显示 "—"；API 响应中 request/response 等载荷仍为 `{ redacted: true }` 而 `apiKeyName` 正常返回
+
+#### Scenario: 名称与密钥解耦
+- **WHEN** 用户重命名或删除一个 API 密钥
+- **THEN** 已存储的请求详情保留请求时刻的名称快照不变；解析器缓存约 60 秒后过期，新请求记录新名称；原始密钥永远不出现在 requestDetails 存储或 API 响应中
+
+#### Scenario: 列位置与布局
+- **WHEN** 用户打开 Usage → Details 标签页
+- **THEN** Requester 表头紧随 Model 之后、Provider 之前；加载中与空态行 colSpan 为 10，覆盖全部列
+
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：
   ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表

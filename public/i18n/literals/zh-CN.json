@@ -1638,5 +1638,6 @@
   "Expires": "有效期至",
   "Restrict access": "限制访问",
   "This key will stop working immediately but can be resumed later.": "此密钥将立即失效，之后可以恢复。",
-  "It will only be able to call the combos and models you add. Until you add one, it can call nothing.": "限制后，此密钥只能调用你添加的组合和模型。在添加之前，它无法调用任何内容。"
+  "Reset usage": "重置用量",
+  "Usage for this key is counted from now on. Past requests stay in the usage history.": "此密钥的用量从现在起重新计算，之前的请求仍保留在使用记录里。",
 }

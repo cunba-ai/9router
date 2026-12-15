@@ -37,7 +37,7 @@ const maskKey = (fullKey) => {
 // parent re-render (search keystroke, copied flash, confirm open) does not
 // remount every row. The access cell is a summary chip only — editing happens
 // in the drawer. Actions, reveal and copy are ALWAYS visible.
-function ApiKeyRow({ apiKeyProp: key, layout, revealed, copied, copy, onToggleVisibility, onEdit, onToggle, onDelete, onAccessChange, onRequestRestrict, onOpenAccess }) {
+function ApiKeyRow({ apiKeyProp: key, layout, revealed, copied, copy, onToggleVisibility, onEdit, onToggle, onDelete, onResetUsage, onAccessChange, onRequestRestrict, onOpenAccess }) {
   const isPaused = key.isActive === false;
   const isRestricted = key.access?.restricted === true;
   const allowCount = key.access?.allow?.length || 0;
@@ -127,7 +127,7 @@ function ApiKeyRow({ apiKeyProp: key, layout, revealed, copied, copy, onToggleVi
         {new Date(key.createdAt).toLocaleDateString()}
       </span>
 
-      {/* Actions: edit / pause-resume / delete, always visible, right-aligned */}
+      {/* Actions: edit / reset-usage / pause-resume / delete, always visible, right-aligned */}
       <div className="flex items-center justify-end gap-1.5">
         <button
           type="button"
@@ -138,6 +138,17 @@ function ApiKeyRow({ apiKeyProp: key, layout, revealed, copied, copy, onToggleVi
         >
           <span className="material-symbols-outlined text-[18px]">edit</span>
         </button>
+        {key.limit && (
+          <button
+            type="button"
+            aria-label={`${translate("Reset usage")} ${key.name}`}
+            onClick={() => onResetUsage(key)}
+            title={translate("Reset usage")}
+            className="flex size-8 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
+          >
+            <span className="material-symbols-outlined text-[18px]">restart_alt</span>
+          </button>
+        )}
         <Toggle
           size="sm"
           checked={key.isActive ?? true}
@@ -348,6 +359,30 @@ export default function ApiKeysPageClient() {
     } else {
       handleToggleKey(key.id, checked);
     }
+  };
+
+  // Reset a key's usage meter: stamps usageResetAt via the API, then the row
+  // shows the returned limitStatus (used back to 0) without a full refetch.
+  const handleResetUsageKey = (key) => {
+    setConfirmState({
+      title: "Reset usage",
+      subject: key.name,
+      message: "Usage for this key is counted from now on. Past requests stay in the usage history.",
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          const res = await fetch(`/api/keys/${key.id}/reset-usage`, { method: "POST" });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok) {
+            setKeys((prev) => prev.map((k) => (k.id === key.id ? { ...k, limitStatus: data.limitStatus } : k)));
+          } else {
+            console.log("Error resetting key usage:", data.error || res.status);
+          }
+        } catch (error) {
+          console.log("Error resetting key usage:", error);
+        }
+      },
+    });
   };
 
   // Save a key's access (restricted flag + allow list).
@@ -591,6 +626,7 @@ export default function ApiKeysPageClient() {
                 onEdit={handleEditKey}
                 onToggle={handleRowToggle}
                 onDelete={handleDeleteKey}
+                onResetUsage={handleResetUsageKey}
                 onAccessChange={handleUpdateKeyAccess}
                 onRequestRestrict={handleRequestRestrict}
                 onOpenAccess={(k) => setAccessDrawerId(k.id)}
@@ -610,6 +646,7 @@ export default function ApiKeysPageClient() {
                 onEdit={handleEditKey}
                 onToggle={handleRowToggle}
                 onDelete={handleDeleteKey}
+                onResetUsage={handleResetUsageKey}
                 onAccessChange={handleUpdateKeyAccess}
                 onRequestRestrict={handleRequestRestrict}
                 onOpenAccess={(k) => setAccessDrawerId(k.id)}

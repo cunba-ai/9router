@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { deleteApiKey, getApiKeyById, updateApiKey } from "@/lib/localDb";
+import { deleteApiKey, getApiKeyById, updateApiKey, resetApiKeyUsage } from "@/lib/localDb";
+import { getApiKeyPeriodUsage } from "@/lib/db/index.js";
 import { validateKeyAccessInput } from "@/shared/utils/keyAccess.js";
-import { validateKeyLimitInput, validateKeyNameInput, validateKeyNoteInput } from "@/shared/utils/keyLimits.js";
+import { validateKeyLimitInput, validateKeyNameInput, validateKeyNoteInput, keyLimitStatus } from "@/shared/utils/keyLimits.js";
 
 // GET /api/keys/[id] - Get single key
 export async function GET(request, { params }) {
@@ -74,5 +75,30 @@ export async function DELETE(request, { params }) {
   } catch (error) {
     console.log("Error deleting key:", error);
     return NextResponse.json({ error: "Failed to delete key" }, { status: 500 });
+  }
+}
+
+// POST /api/keys/[id]/reset-usage (mounted by ./reset-usage/route.js) — reset
+// the key's usage meter. The meter is computed from usageHistory since the
+// current period start, so the reset stamps usageResetAt = now; history is
+// never deleted. Returns the limitStatus in the same shape GET /api/keys
+// returns per key. Sits behind the same dashboard auth as the other
+// /api/keys routes (deny-by-default /api/* in src/dashboardGuard.js).
+export async function resetUsageHandler(request, { params }) {
+  try {
+    const { id } = await params;
+    const key = await getApiKeyById(id);
+    if (!key) {
+      return NextResponse.json({ error: "Key not found" }, { status: 404 });
+    }
+    await resetApiKeyUsage(id);
+    const updated = await getApiKeyById(id);
+    const usage = updated.limit
+      ? await getApiKeyPeriodUsage(updated.key, updated.limit.reset, new Date(), updated.usageResetAt)
+      : null;
+    return NextResponse.json({ limitStatus: keyLimitStatus(updated, usage) });
+  } catch (error) {
+    console.log("Error resetting key usage:", error);
+    return NextResponse.json({ error: "Failed to reset usage" }, { status: 500 });
   }
 }
