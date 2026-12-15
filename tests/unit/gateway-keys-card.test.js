@@ -194,12 +194,15 @@ describe("GatewayKeysCard component source", () => {
     expect(row).not.toBe("");
     // one flex row, three direct parts, no stacked second line
     expect(row).toContain('className="flex items-center gap-3 py-1.5"');
-    expect(row).toContain('className="flex w-32 min-w-0 shrink-0 items-center gap-1.5"'); // name + badges
+    expect(row).toContain('className="flex w-44 min-w-0 shrink-0 items-center gap-1.5"'); // name + badges
+    // the name keeps a minimum so badges can never squeeze it down to "p…"
+    expect(row).toContain('className="min-w-16 truncate text-xs font-medium text-text-primary"');
     expect(row).toContain('className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-black/5 dark:bg-white/10"'); // meter
-    // figures: ONE text run, fixed width, never wrapped (template literal whose
-    // class names are complete literals — only the colour helper is interpolated)
-    expect(row.match(/className={`w-\[15rem\] shrink-0 truncate whitespace-nowrap text-xs tabular-nums \$\{limitUsedColor/g)).toHaveLength(1);
-    expect(row).not.toMatch(/\bwhitespace-normal\b|\bflex-col\b/);
+    // figures: ONE text run sized to its content, never wrapped or truncated
+    // (a fixed width cut "重置 1月1日" off in the browser). Class names are
+    // complete literals; only the colour helper is interpolated.
+    expect(row.match(/className={`shrink-0 whitespace-nowrap text-xs tabular-nums \$\{limitUsedColor/g)).toHaveLength(1);
+    expect(row).not.toMatch(/\bwhitespace-normal\b|\bflex-col\b|\btruncate\b[^>]*tabular-nums|w-\[15rem\]/);
     expect(row).not.toMatch(/\bmt-1\b/); // no "second line" spacing under the meter
     // all figures in one text run, separated by middle dots
     expect(row).toContain('{translate("Used")} {model.usedLabel} · {translate("Limit")} {model.limitLabel}');
@@ -225,7 +228,7 @@ describe("GatewayKeysCard component source", () => {
     }
     // the two known-good forms are present verbatim
     expect(cardSource).toContain('className={`h-full rounded-full transition-all duration-300 ${limitFillColor(model)}`}');
-    expect(cardSource).toContain('className={`w-[15rem] shrink-0 truncate whitespace-nowrap text-xs tabular-nums ${limitUsedColor(model) || "text-text-muted"}`}');
+    expect(cardSource).toContain('className={`shrink-0 whitespace-nowrap text-xs tabular-nums ${limitUsedColor(model) || "text-text-muted"}`}');
     expect(cardSource).toContain('className={`material-symbols-outlined text-[18px] ${refreshing ? "animate-spin" : ""}`}');
   });
 

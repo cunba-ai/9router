@@ -26,10 +26,10 @@ function LimitRow({ model }) {
   return (
     <div className="flex items-center gap-3 py-1.5">
       <span
-        className="flex w-32 min-w-0 shrink-0 items-center gap-1.5"
+        className="flex w-44 min-w-0 shrink-0 items-center gap-1.5"
         title={model.note ? `${model.name} · ${model.note}` : model.name}
       >
-        <span className="truncate text-xs font-medium text-text-primary">{model.name}</span>
+        <span className="min-w-16 truncate text-xs font-medium text-text-primary">{model.name}</span>
         {model.isPaused && (
           <span className="shrink-0 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
             {translate("Paused")}
@@ -59,7 +59,7 @@ function LimitRow({ model }) {
       </div>
 
       <span
-        className={`w-[15rem] shrink-0 truncate whitespace-nowrap text-xs tabular-nums ${limitUsedColor(model) || "text-text-muted"}`}
+        className={`shrink-0 whitespace-nowrap text-xs tabular-nums ${limitUsedColor(model) || "text-text-muted"}`}
         title={`${translate("Used")} ${model.usedLabel} · ${translate("Limit")} ${model.limitLabel}${model.resetsLabel ? ` · ${translate("Reset")} ${model.resetsLabel}` : ""}${model.expiresLabel ? ` · ${translate("Expires")} ${model.expiresLabel}` : ""}`}
       >
         {translate("Used")} {model.usedLabel} · {translate("Limit")} {model.limitLabel}
