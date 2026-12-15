@@ -27,18 +27,22 @@ function resetCardUrls(quotaUrl) {
 }
 
 /**
- * Parse "YYYY-MM-DD HH:mm:ss" (no timezone) as UTC — community consensus for
- * the GLM reset-card API. Returns an ISO string, or null when unparseable.
+ * GLM's API is China Standard Time: an expireTime of "2026-12-16 03:18:14"
+ * expires at 03:18 in Beijing (UTC+8), verified against the live API on
+ * 2026-12-15 (a 2h card granted at 01:18 carried 03:18:14). Parsing it as
+ * UTC showed the card valid for 8 extra hours. The offset is explicit, not
+ * the process TZ, so the result is the same whatever the container is set to.
+ * Returns an ISO string, or null when unparseable.
  */
 export function parseGlmResetCardExpireTime(value) {
   if (typeof value !== "string") return null;
-  const m = value.match(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-  if (!m) {
-    const fallback = new Date(value);
-    return Number.isFinite(fallback.getTime()) ? fallback.toISOString() : null;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) {
+    const parsed = new Date(`${value.replace(" ", "T")}+08:00`);
+    return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
   }
-  const parsed = new Date(`${value.replace(" ", "T")}Z`);
-  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
+  // Anything else (ISO with an offset, epoch ms) is already unambiguous.
+  const explicit = new Date(value);
+  return Number.isFinite(explicit.getTime()) ? explicit.toISOString() : null;
 }
 
 function normalizeResetCard(card, nowMs) {

@@ -61,11 +61,35 @@ function listBody(fiveHour, week = []) {
 }
 
 describe("parseGlmResetCardExpireTime", () => {
-  it("parses naive datetime as UTC", () => {
-    // "2026-12-09 03:00:20" treated as UTC -> same wall clock in Z
-    expect(parseGlmResetCardExpireTime("2026-12-09 03:00:20")).toBe(
-      "2026-12-09T03:00:20.000Z",
+  it("parses naive datetime as China Standard Time (UTC+8), not UTC", () => {
+    // Live card granted 2026-12-16 01:18 Beijing with a 2h validity carried
+    // expireTime "2026-12-16 03:18:14". Reading it as UTC kept the card
+    // "valid" for 8 extra hours; it is 03:18 Beijing = 19:18 UTC the day before.
+    expect(parseGlmResetCardExpireTime("2026-12-16 03:18:14")).toBe(
+      "2026-12-15T19:18:14.000Z",
     );
+    expect(parseGlmResetCardExpireTime("2026-12-09 03:00:20")).toBe(
+      "2026-12-08T19:00:20.000Z",
+    );
+  });
+
+  it("does not depend on the process timezone", () => {
+    const previous = process.env.TZ;
+    try {
+      for (const tz of ["UTC", "America/New_York", "Asia/Shanghai"]) {
+        process.env.TZ = tz;
+        expect(parseGlmResetCardExpireTime("2026-12-16 03:18:14"), tz).toBe(
+          "2026-12-15T19:18:14.000Z",
+        );
+      }
+    } finally {
+      if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous;
+    }
+  });
+
+  it("keeps values that already carry their own offset or are epoch ms", () => {
+    expect(parseGlmResetCardExpireTime("2026-12-16T03:18:14+08:00")).toBe("2026-12-15T19:18:14.000Z");
+    expect(parseGlmResetCardExpireTime("2026-12-15T19:18:14.000Z")).toBe("2026-12-15T19:18:14.000Z");
   });
 
   it("returns null for garbage strings", () => {
@@ -106,11 +130,11 @@ describe("getGlmUsage reset cards", () => {
     expect(usage.quotas["Session (5h)"]).toBeDefined();
     expect(usage.resetCards).toEqual({
       fiveHour: [
-        { recordId: 3253125, grantType: "DIRECT", expireTime: "2099-12-22T23:59:20.000Z", available: true },
-        { recordId: 3253126, grantType: "DIRECT", expireTime: "2020-12-09T03:00:20.000Z", available: false },
+        { recordId: 3253125, grantType: "DIRECT", expireTime: "2099-12-22T15:59:20.000Z", available: true },
+        { recordId: 3253126, grantType: "DIRECT", expireTime: "2020-12-08T19:00:20.000Z", available: false },
       ],
       week: [
-        { recordId: 9001, grantType: "GLOBAL", expireTime: "2099-12-22T23:59:20.000Z", available: true },
+        { recordId: 9001, grantType: "GLOBAL", expireTime: "2099-12-22T15:59:20.000Z", available: true },
       ],
     });
     expect(proxyAwareFetch).toHaveBeenCalledTimes(2);
@@ -171,13 +195,14 @@ describe("getGlmUsage reset cards", () => {
       ])),
     );
 
-    const now = Date.parse("2026-12-15T12:00:00.000Z");
+    // expireTime is Beijing time: "2026-12-15 12:00:00" == 2026-12-15T04:00:00Z.
+    const now = Date.parse("2026-12-15T04:00:00.000Z");
     const spy = vi.spyOn(Date, "now").mockReturnValue(now);
     try {
       const cards = await fetchGlmResetCards("glm-key", CHINA_QUOTA_URL, null);
       const byId = Object.fromEntries(cards.fiveHour.map((c) => [c.recordId, c]));
-      // expire == now -> expired (not usable)
-      expect(byId[1]).toEqual({ recordId: 1, grantType: "DIRECT", expireTime: "2026-12-15T12:00:00.000Z", available: false });
+      // expire == now -> expired (not usable); "12:00:00" Beijing is 04:00Z
+      expect(byId[1]).toEqual({ recordId: 1, grantType: "DIRECT", expireTime: "2026-12-15T04:00:00.000Z", available: false });
       // one second in the future -> still available
       expect(byId[2].available).toBe(true);
       // unparseable expireTime -> null + API flag passthrough
