@@ -106,6 +106,9 @@ async function flushToDatabase() {
             id: item.id,
             provider: item.provider || null,
             model: item.model || null,
+            // Requester name snapshot (metadata, survives redaction); the raw
+            // key is never stored here.
+            apiKeyName: item.apiKeyName || null,
             connectionId: item.connectionId || null,
             timestamp: item.timestamp,
             status: item.status || null,

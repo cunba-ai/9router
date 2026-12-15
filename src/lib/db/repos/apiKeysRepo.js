@@ -138,3 +138,36 @@ export async function resetApiKeyUsage(id) {
   const res = db.run(`UPDATE apiKeys SET usageResetAt = ? WHERE id = ?`, [now, id]);
   return (res?.changes ?? 0) > 0 ? now : null;
 }
+
+// Raw key -> key NAME for the request-details "Requester" column. Runs on
+// every gateway request, so values are cached per process for 60s (including
+// misses for unknown keys) and the map is capped: expired entries are dropped
+// first, then the oldest, so it can never grow unbounded no matter what keys
+// arrive. The cached value is the NAME only — the raw key never leaves here
+// as a stored value.
+const KEY_NAME_CACHE_TTL_MS = 60_000;
+const KEY_NAME_CACHE_MAX = 500;
+const keyNameCache = new Map();
+
+export async function getApiKeyName(key) {
+  if (!key) return null;
+  const now = Date.now();
+  const hit = keyNameCache.get(key);
+  if (hit && now - hit.ts < KEY_NAME_CACHE_TTL_MS) return hit.name;
+  let name = null;
+  try {
+    const db = await getAdapter();
+    const row = db.get(`SELECT name FROM apiKeys WHERE key = ?`, [key]);
+    name = row?.name || null;
+  } catch {
+    name = null;
+  }
+  for (const [k, v] of keyNameCache) {
+    if (now - v.ts >= KEY_NAME_CACHE_TTL_MS) keyNameCache.delete(k);
+  }
+  while (keyNameCache.size >= KEY_NAME_CACHE_MAX) {
+    keyNameCache.delete(keyNameCache.keys().next().value);
+  }
+  keyNameCache.set(key, { name, ts: now });
+  return name;
+}

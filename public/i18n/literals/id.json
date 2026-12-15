@@ -1586,6 +1586,7 @@
   "Delete key": "Delete key",
   "Restricted": "Restricted",
   "What is this key used for?": "What is this key used for?",
+  "Limit reached": "Limit reached",
   "Limits": "Limits",
   "Access": "Access",
   "Actions": "Actions",
@@ -1612,6 +1613,8 @@
   "Expires": "Expires",
   "Restrict access": "Restrict access",
   "This key will stop working immediately but can be resumed later.": "This key will stop working immediately but can be resumed later.",
+  "It will only be able to call the combos and models you add. Until you add one, it can call nothing.": "It will only be able to call the combos and models you add. Until you add one, it can call nothing.",
   "Reset usage": "Reset usage",
   "Usage for this key is counted from now on. Past requests stay in the usage history.": "Usage for this key is counted from now on. Past requests stay in the usage history.",
+  "Requester": "Requester"
 }

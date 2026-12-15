@@ -4,6 +4,7 @@
 // and a compact usage meter + expiry line (in the row footer).
 import PropTypes from "prop-types";
 import { KEY_LIMIT_RESETS, KEY_LIMIT_WARN_RATIO } from "@/shared/constants/apiKeys.js";
+import { translate } from "@/i18n/runtime";
 import { formatLimitAmount } from "@/shared/utils/keyLimits.js";
 
 const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -13,7 +14,7 @@ export function KeyLimitBadge({ status }) {
   if (!status?.expired && !status?.blocked) return null;
   return (
     <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-medium text-red-600 dark:text-red-400">
-      {status.expired ? "Expired" : "Limit reached"}
+      {status.expired ? translate("Expired") : translate("Limit reached")}
     </span>
   );
 }
@@ -49,15 +50,15 @@ export function KeyLimitMeter({ status }) {
             </span>
           </div>
           {resetsAt ? (
-            <span className="truncate">Resets {fmtDate(resetsAt)}</span>
+            <span className="truncate">{translate("Resets")} {fmtDate(resetsAt)}</span>
           ) : resetLabel ? (
-            <span className="truncate">{resetLabel}</span>
+            <span className="truncate">{translate(resetLabel)}</span>
           ) : null}
         </div>
       )}
       {expiresAt && (
         <span className={`text-xs ${expired ? "text-red-600 dark:text-red-400" : "text-text-muted"}`}>
-          {expired ? "Expired" : "Expires"} {fmtFullDate(expiresAt)}
+          {expired ? translate("Expired") : translate("Expires")} {fmtFullDate(expiresAt)}
         </span>
       )}
     </>

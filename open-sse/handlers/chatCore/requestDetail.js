@@ -84,6 +84,9 @@ export function buildRequestDetail(base, overrides = {}) {
   return {
     provider: base.provider || "unknown",
     model: base.model || "unknown",
+    // Requester: the API key's NAME snapshotted at request time (never the
+    // raw key). Null when no key was sent or the key is unknown.
+    apiKeyName: base.apiKeyName ?? null,
     connectionId: base.connectionId || undefined,
     timestamp: new Date().toISOString(),
     latency: base.latency || { ttft: 0, total: 0 },
