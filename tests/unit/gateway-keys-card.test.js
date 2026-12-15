@@ -29,7 +29,6 @@ const NEW_LITERALS = [
   "limited",
   "No limited keys",
   "unlimited keys",
-  "Manage keys",
   "Refresh API key usage",
 ];
 
@@ -166,7 +165,8 @@ describe("GatewayKeysCard component source", () => {
 
   it("renders an accessible progressbar per limited key", () => {
     expect(cardSource).toContain('role="progressbar"');
-    expect(cardSource).toContain("aria-valuenow={limitPercent(model)}");
+    expect(cardSource).toContain("aria-valuenow={percent}");
+    expect(cardSource).toContain("const percent = limitPercent(model);");
     expect(cardSource).not.toContain("requests"); // not the old QuotaProgressBar copy
   });
 
@@ -178,8 +178,31 @@ describe("GatewayKeysCard component source", () => {
     }
   });
 
-  it("links to the api-keys page in the empty state and at the bottom", () => {
-    expect(cardSource.match(/href="\/dashboard\/api-keys"/g)?.length).toBe(2);
+  it("has no manage-keys entry (removed on request: one card, just the meters)", () => {
+    expect(cardSource).not.toContain("/dashboard/api-keys");
+    expect(cardSource).not.toContain("Manage keys");
+    expect(cardSource).not.toContain("next/link");
+  });
+
+  it("renders each key on ONE line: name, meter and figures are siblings in a single flex row", () => {
+    // From the LimitRow declaration to the next top-level declaration.
+    const start = cardSource.indexOf("function LimitRow({ model }) {");
+    const end = cardSource.indexOf("\nexport default function GatewayKeysCard(");
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const row = cardSource.slice(start, end);
+    expect(row).not.toBe("");
+    // one flex row, three direct parts, no stacked second line
+    expect(row).toContain('className="flex items-center gap-3 py-1.5"');
+    expect(row).toContain('className="flex w-32 min-w-0 shrink-0 items-center gap-1.5"'); // name + badges
+    expect(row).toContain('className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-black/5 dark:bg-white/10"'); // meter
+    // figures: ONE text run, fixed width, never wrapped (template literal whose
+    // class names are complete literals — only the colour helper is interpolated)
+    expect(row.match(/className={`w-\[15rem\] shrink-0 truncate whitespace-nowrap text-xs tabular-nums \$\{limitUsedColor/g)).toHaveLength(1);
+    expect(row).not.toMatch(/\bwhitespace-normal\b|\bflex-col\b/);
+    expect(row).not.toMatch(/\bmt-1\b/); // no "second line" spacing under the meter
+    // all figures in one text run, separated by middle dots
+    expect(row).toContain('{translate("Used")} {model.usedLabel} · {translate("Limit")} {model.limitLabel}');
   });
 
   it("uses only complete Tailwind class literals — no ${} interpolation inside class names", () => {
@@ -202,11 +225,12 @@ describe("GatewayKeysCard component source", () => {
     }
     // the two known-good forms are present verbatim
     expect(cardSource).toContain('className={`h-full rounded-full transition-all duration-300 ${limitFillColor(model)}`}');
+    expect(cardSource).toContain('className={`w-[15rem] shrink-0 truncate whitespace-nowrap text-xs tabular-nums ${limitUsedColor(model) || "text-text-muted"}`}');
     expect(cardSource).toContain('className={`material-symbols-outlined text-[18px] ${refreshing ? "animate-spin" : ""}`}');
   });
 
   it("keeps the grid-track style classes as plain literals", () => {
-    expect(cardSource).toContain("h-2 w-full overflow-hidden rounded-full bg-black/5 dark:bg-white/10");
+    expect(cardSource).toContain("h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-black/5 dark:bg-white/10");
   });
 });
 
@@ -283,7 +307,7 @@ describe("gateway-keys-card translations", () => {
 
   it.each(["zh-CN", "zh-TW"])("translates the main labels into %s", (locale) => {
     const dict = JSON.parse(read(`../../public/i18n/literals/${locale}.json`));
-    for (const literal of ["9Router API keys", "No limited keys", "Manage keys"]) {
+    for (const literal of ["9Router API keys", "No limited keys"]) {
       expect(dict[literal]).not.toBe(literal);
     }
   });
