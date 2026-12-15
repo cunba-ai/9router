@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import PropTypes from "prop-types";
-import { Card, Button, Input, Modal, CardSkeleton, Toggle, ConfirmModal } from "@/shared/components";
+import { Card, Button, Input, Modal, CardSkeleton, Toggle } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import {
   TUNNEL_BENEFITS,
@@ -19,29 +19,12 @@ import EasyTierRow from "./components/EasyTierRow";
 import StatusAlert from "./components/StatusAlert";
 import Tooltip from "./components/Tooltip";
 import SecurityWarning from "./components/SecurityWarning";
-import KeyAccessControls from "./components/KeyAccessControls";
-import KeyLimitFields, { limitFormFromKey, limitFormError, limitPayloadFromForm } from "./components/KeyLimitFields";
-import { KeyLimitBadge, KeyLimitMeter } from "./components/KeyLimitStatus";
-import { API_KEY_NAME_MAX_LENGTH, API_KEY_NOTE_MAX_LENGTH } from "@/shared/constants/apiKeys.js";
 export default function APIPageClient({ machineId }) {
-  const [keys, setKeys] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [newKeyName, setNewKeyName] = useState("");
-  const [newKeyLimits, setNewKeyLimits] = useState(() => limitFormFromKey(null));
-  const [createError, setCreateError] = useState("");
-  const [createdKey, setCreatedKey] = useState(null);
-  const [confirmState, setConfirmState] = useState(null);
-  const [editKey, setEditKey] = useState(null);
-  const [editName, setEditName] = useState("");
-  const [editNote, setEditNote] = useState("");
-  const [editError, setEditError] = useState("");
-  const [editLimits, setEditLimits] = useState(() => limitFormFromKey(null));
-
   const [requireApiKey, setRequireApiKey] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [requireLogin, setRequireLogin] = useState(true);
   const [hasPassword, setHasPassword] = useState(true);
- const [tunnelDashboardAccess, setTunnelDashboardAccess] = useState(false);
+  const [tunnelDashboardAccess, setTunnelDashboardAccess] = useState(false);
 
  // Cloudflare Tunnel state
   const [tunnelChecking, setTunnelChecking] = useState(true);
@@ -86,9 +69,6 @@ export default function APIPageClient({ machineId }) {
   const tsEverReachableRef = useRef(false);
   const [tunnelEverReachable, setTunnelEverReachable] = useState(false);
   const [tsEverReachable, setTsEverReachable] = useState(false);
-
-  // API key visibility toggle state
-  const [visibleKeys, setVisibleKeys] = useState(new Set());
 
   // Client-side local/remote detection (UI hint only, not a security gate)
   const [isRemoteHost, setIsRemoteHost] = useState(false);
@@ -248,37 +228,9 @@ export default function APIPageClient({ machineId }) {
     }
   };
 
-  const handleRequireApiKey = async (value) => {
-    try {
-      const updated = await useSettingsStore.getState().patchSettings({ requireApiKey: value });
-      if (updated) setRequireApiKey(value);
-    } catch (error) {
-      console.log("Error updating requireApiKey:", error);
-    }
-  };
-
   const fetchData = async () => {
     try {
-      const fetchKeys = async () => {
-        const res = await fetch("/api/keys");
-        if (!res.ok) return [];
-        const data = await res.json();
-        return data.keys || [];
-      };
-
-      let existing = await fetchKeys();
-      // Auto-provision a default key for first-time users so the endpoint works out of the box.
-      if (existing.length === 0) {
-        try {
-          const createRes = await fetch("/api/keys", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: "Default Key" }),
-          });
-          if (createRes.ok) existing = await fetchKeys();
-        } catch { /* fall through to empty render */ }
-      }
-      setKeys(existing);
+      await useSettingsStore.getState().fetchSettings();
     } catch (error) {
       console.log("Error fetching data:", error);
     } finally {
@@ -626,144 +578,6 @@ export default function APIPageClient({ machineId }) {
     }
   };
 
-  const closeAddModal = () => {
-    setShowAddModal(false);
-    setNewKeyName("");
-    setNewKeyLimits(limitFormFromKey(null));
-    setCreateError("");
-  };
-
-  const handleCreateKey = async () => {
-    if (!newKeyName.trim()) return;
-    const invalid = limitFormError(newKeyLimits);
-    if (invalid) return setCreateError(invalid);
-
-    try {
-      const res = await fetch("/api/keys", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newKeyName, ...limitPayloadFromForm(newKeyLimits) }),
-      });
-      const data = await res.json().catch(() => ({}));
-
-      if (res.ok) {
-        setCreatedKey(data.key);
-        await fetchData();
-        closeAddModal();
-      } else {
-        setCreateError(data.error || "Failed to create key");
-      }
-    } catch (error) {
-      console.log("Error creating key:", error);
-      setCreateError("Failed to create key");
-    }
-  };
-
-  const handleDeleteKey = async (id) => {
-    setConfirmState({
-      title: "Delete API Key",
-      message: "Delete this API key?",
-      onConfirm: async () => {
-        setConfirmState(null);
-        try {
-          const res = await fetch(`/api/keys/${id}`, { method: "DELETE" });
-          if (res.ok) {
-            setKeys(keys.filter((k) => k.id !== id));
-            setVisibleKeys(prev => {
-              const next = new Set(prev);
-              next.delete(id);
-              return next;
-            });
-          }
-        } catch (error) {
-          console.log("Error deleting key:", error);
-        }
-      }
-    });
-  };
-
-  const handleToggleKey = async (id, isActive) => {
-    try {
-      const res = await fetch(`/api/keys/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isActive }),
-      });
-      if (res.ok) {
-        setKeys(prev => prev.map(k => k.id === id ? { ...k, isActive } : k));
-      }
-    } catch (error) {
-      console.log("Error toggling key:", error);
-    }
-  };
-
-  // Save a key's access (restricted flag + allow list).
-  const handleUpdateKeyAccess = async (id, access) => {
-    try {
-      const res = await fetch(`/api/keys/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ access }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.key) {
-        setKeys(prev => prev.map(k => k.id === id ? { ...k, access: data.key.access } : k));
-      } else {
-        console.log("Error updating key access:", data.error || res.status);
-      }
-    } catch (error) {
-      console.log("Error updating key access:", error);
-    }
-  };
-
-  const handleEditKey = (key) => {
-    setEditKey(key);
-    setEditName(key.name || "");
-    setEditNote(key.note || "");
-    setEditLimits(limitFormFromKey(key));
-    setEditError("");
-  };
-
-  // Save the key's editable metadata (name + free-text note).
-  const handleSaveKeyEdit = async () => {
-    if (!editKey || !editName.trim()) return;
-    const invalid = limitFormError(editLimits);
-    if (invalid) return setEditError(invalid);
-    try {
-      const res = await fetch(`/api/keys/${editKey.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: editName.trim(), note: editNote.trim(), ...limitPayloadFromForm(editLimits) }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.key) {
-        // Refetch so the usage meter reflects the new limit's period.
-        await fetchData();
-        setEditKey(null);
-        setEditError("");
-      } else {
-        setEditError(data.error || "Failed to save key");
-      }
-    } catch (error) {
-      console.log("Error updating key:", error);
-      setEditError("Failed to save key");
-    }
-  };
-
-  const maskKey = (fullKey) => {
-    if (!fullKey || fullKey.length <= 10) return fullKey || "";
-    return fullKey.slice(0, 6) + "•".repeat(fullKey.length - 10) + fullKey.slice(-4);
-  };
-
-  const toggleKeyVisibility = (keyId) => {
-    setVisibleKeys(prev => {
-      const next = new Set(prev);
-      if (next.has(keyId)) next.delete(keyId);
-      else next.add(keyId);
-      return next;
-    });
-  };
-
   const [baseUrl, setBaseUrl] = useState("/v1");
 
   // Hydration fix: Only access window on client side
@@ -1007,7 +821,7 @@ export default function APIPageClient({ machineId }) {
             {!requireApiKey && (
               <SecurityWarning
                 message="Require API key is disabled — your endpoint is publicly accessible without authentication."
-                action={{ label: "Enable", href: "#require-api-key" }}
+                action={{ label: "Enable", href: "/dashboard/api-keys" }}
               />
             )}
             {(!requireLogin || !hasPassword) && (
@@ -1040,266 +854,6 @@ export default function APIPageClient({ machineId }) {
           </div>
         )}
       </Card>
-
-      {/* API Keys */}
-      <Card id="require-api-key" className="lg-pane">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary">vpn_key</span>
-            API Keys
-          </h2>
-          {keys.length > 0 && (
-            <Button icon="add" onClick={() => setShowAddModal(true)}>
-              Create Key
-            </Button>
-          )}
-        </div>
-
-        <div className="flex items-center justify-between pb-4 mb-4 border-b border-border">
-          <div>
-            <p className="font-medium">Require API key</p>
-            <p className="text-sm text-text-muted">
-              Requests without a valid key will be rejected
-            </p>
-          </div>
-          <Toggle
-            checked={requireApiKey}
-            onChange={() => handleRequireApiKey(!requireApiKey)}
-          />
-        </div>
-
-        {isRemoteHost && !requireApiKey && (
-          <div className="mb-4 -mt-2">
-            <SecurityWarning message="Endpoint is exposed without an API key." />
-          </div>
-        )}
-
-        {keys.length === 0 ? (
-          <div className="text-center py-12">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 text-primary mb-4">
-              <span className="material-symbols-outlined text-[32px]">vpn_key</span>
-            </div>
-            <p className="text-text-main font-medium mb-1">No API keys yet</p>
-            <p className="text-sm text-text-muted mb-4">Create your first API key to get started</p>
-            <Button icon="add" onClick={() => setShowAddModal(true)}>
-              Create Key
-            </Button>
-          </div>
-        ) : (
-          <div className="flex flex-col">
-            {keys.map((key) => (
-              <div
-                key={key.id}
-                className={`group grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 py-3.5 border-b border-black/[0.03] dark:border-white/[0.03] last:border-b-0 ${key.isActive === false ? "opacity-60" : ""}`}
-              >
-                <div className="min-w-0">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <p className="truncate text-sm font-medium">{key.name}</p>
-                    {key.isActive === false && (
-                      <span className="rounded-full bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-600 dark:text-orange-400">Paused</span>
-                    )}
-                    <KeyLimitBadge status={key.limitStatus} />
-                  </div>
-                  <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
-                    <code className="min-w-0 break-all font-mono text-xs text-text-muted">
-                      {visibleKeys.has(key.id) ? key.key : maskKey(key.key)}
-                    </code>
-                    <div className="flex shrink-0 items-center">
-                      <button
-                        type="button"
-                        aria-label={visibleKeys.has(key.id) ? "Hide key" : "Show key"}
-                        onClick={() => toggleKeyVisibility(key.id)}
-                        className="flex size-7 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
-                        title={visibleKeys.has(key.id) ? "Hide key" : "Show key"}
-                      >
-                        <span className="material-symbols-outlined text-[16px]">
-                          {visibleKeys.has(key.id) ? "visibility_off" : "visibility"}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Copy API key"
-                        onClick={() => copy(key.key, key.id)}
-                        className="flex size-7 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
-                      >
-                        <span className="material-symbols-outlined text-[16px]">
-                          {copied === key.id ? "check" : "content_copy"}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                  {key.note && (
-                    <p className="mt-1.5 truncate text-xs text-text-muted" title={key.note}>{key.note}</p>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label={`Edit API key ${key.name}`}
-                    onClick={() => handleEditKey(key)}
-                    title="Edit key"
-                    className="flex size-8 items-center justify-center rounded-full text-text-muted opacity-100 transition-all hover:bg-black/5 hover:text-primary sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 dark:hover:bg-white/5"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">edit</span>
-                  </button>
-                  <Toggle
-                    size="sm"
-                    checked={key.isActive ?? true}
-                    onChange={(checked) => {
-                      if (key.isActive && !checked) {
-                        setConfirmState({
-                          title: "Pause API Key",
-                          message: `Pause API key "${key.name}"?\n\nThis key will stop working immediately but can be resumed later.`,
-                          onConfirm: async () => {
-                            setConfirmState(null);
-                            handleToggleKey(key.id, checked);
-                          }
-                        });
-                      } else {
-                        handleToggleKey(key.id, checked);
-                      }
-                    }}
-                    title={key.isActive ? "Pause key" : "Resume key"}
-                  />
-                  <button
-                    type="button"
-                    aria-label={`Delete API key ${key.name}`}
-                    onClick={() => handleDeleteKey(key.id)}
-                    className="flex size-8 items-center justify-center rounded-full text-red-500 opacity-100 transition-all hover:bg-red-500/10 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">delete</span>
-                  </button>
-                </div>
-                <div className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                  <span className="text-xs text-text-muted">
-                    Created {new Date(key.createdAt).toLocaleDateString()}
-                  </span>
-                  <KeyLimitMeter status={key.limitStatus} />
-                  <KeyAccessControls
-                    inline
-                    apiKey={key}
-                    onChange={(access) => handleUpdateKeyAccess(key.id, access)}
-                    onRequestRestrict={() => setConfirmState({
-                      title: "Restrict API Key",
-                      message: `Restrict API key "${key.name}"?\n\nIt will only be able to call the combos and models you add. Until you add one, it can call nothing.`,
-                      onConfirm: async () => {
-                        setConfirmState(null);
-                        handleUpdateKeyAccess(key.id, { restricted: true, allow: key.access?.allow || [] });
-                      }
-                    })}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
-
-      {/* Add Key Modal */}
-      <Modal
-        isOpen={showAddModal}
-        title="Create API Key"
-        onClose={closeAddModal}
-      >
-        <div className="flex flex-col gap-4">
-          <Input
-            label="Key Name"
-            value={newKeyName}
-            onChange={(e) => setNewKeyName(e.target.value)}
-            placeholder="Production Key"
-          />
-          <div className="border-t border-black/5 pt-4 dark:border-white/10">
-            <KeyLimitFields idPrefix="new-key" value={newKeyLimits} onChange={(v) => { setNewKeyLimits(v); setCreateError(""); }} />
-          </div>
-          {createError && <p className="text-xs text-red-500">{createError}</p>}
-          <div className="flex gap-2">
-            <Button onClick={handleCreateKey} fullWidth disabled={!newKeyName.trim()}>
-              Create
-            </Button>
-            <Button onClick={closeAddModal} variant="ghost" fullWidth>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Edit Key Modal */}
-      <Modal
-        isOpen={!!editKey}
-        title="Edit API Key"
-        onClose={() => setEditKey(null)}
-      >
-        <div className="flex flex-col gap-4">
-          <Input
-            label="Key Name"
-            value={editName}
-            onChange={(e) => setEditName(e.target.value)}
-            placeholder="Production Key"
-            maxLength={API_KEY_NAME_MAX_LENGTH}
-            required
-          />
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="key-note" className="text-sm font-medium text-text-main">Note</label>
-            <textarea
-              id="key-note"
-              rows={3}
-              value={editNote}
-              onChange={(e) => setEditNote(e.target.value)}
-              placeholder="What is this key used for?"
-              maxLength={API_KEY_NOTE_MAX_LENGTH}
-              className="w-full resize-y rounded-[14px] lg-inset px-3.5 py-2.5 text-sm text-text-main placeholder-text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-500/25 focus:border-brand-500/40 transition-all duration-200 ease-out"
-            />
-            <p className="text-xs text-text-muted">{editNote.length}/{API_KEY_NOTE_MAX_LENGTH}</p>
-          </div>
-          <div className="border-t border-black/5 pt-4 dark:border-white/10">
-            <KeyLimitFields idPrefix="edit-key" value={editLimits} onChange={(v) => { setEditLimits(v); setEditError(""); }} />
-          </div>
-          {editError && <p className="text-xs text-red-500">{editError}</p>}
-          <div className="flex gap-2">
-            <Button onClick={handleSaveKeyEdit} fullWidth disabled={!editName.trim()}>
-              Save
-            </Button>
-            <Button onClick={() => setEditKey(null)} variant="ghost" fullWidth>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Created Key Modal */}
-      <Modal
-        isOpen={!!createdKey}
-        title="API Key Created"
-        onClose={() => setCreatedKey(null)}
-      >
-        <div className="flex flex-col gap-4">
-          <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-4">
-            <p className="text-sm text-yellow-800 dark:text-yellow-200 mb-2 font-medium">
-              Save this key now!
-            </p>
-            <p className="text-sm text-yellow-600 dark:text-yellow-300">
-              Store this key securely. You can view or copy it later from the API Keys list.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Input
-              value={createdKey || ""}
-              readOnly
-              className="flex-1 font-mono text-sm"
-            />
-            <Button
-              variant="secondary"
-              icon={copied === "created_key" ? "check" : "content_copy"}
-              onClick={() => copy(createdKey, "created_key")}
-            >
-              {copied === "created_key" ? "Copied!" : "Copy"}
-            </Button>
-          </div>
-          <Button onClick={() => setCreatedKey(null)} fullWidth>
-            Done
-          </Button>
-        </div>
-      </Modal>
 
       {/* Enable Tunnel Modal */}
       <Modal
@@ -1446,16 +1000,6 @@ export default function APIPageClient({ machineId }) {
           </div>
         </div>
       </Modal>
-
-      {/* Confirm Modal */}
-      <ConfirmModal
-        isOpen={!!confirmState}
-        onClose={() => setConfirmState(null)}
-        onConfirm={confirmState?.onConfirm}
-        title={confirmState?.title || "Confirm"}
-        message={confirmState?.message}
-        variant="danger"
-      />
     </div>
   );
 }

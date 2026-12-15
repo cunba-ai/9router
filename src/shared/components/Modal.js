@@ -161,6 +161,7 @@ export function ConfirmModal({
   onConfirm,
   title = "Confirm",
   message,
+  subject,
   confirmText = "Confirm",
   cancelText = "Cancel",
   variant = "danger",
@@ -183,7 +184,14 @@ export function ConfirmModal({
         </>
       }
     >
-      <p className="text-text-muted">{message}</p>
+      <div className="flex flex-col gap-2">
+        {subject && (
+          <p className="truncate font-medium text-text-main" title={subject}>
+            {subject}
+          </p>
+        )}
+        <p className="text-text-muted">{message}</p>
+      </div>
     </Modal>
   );
 }

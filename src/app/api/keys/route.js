@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getApiKeys, createApiKey } from "@/lib/localDb";
 import { getApiKeyPeriodUsage } from "@/lib/db/index.js";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
-import { keyLimitStatus, validateKeyLimitInput } from "@/shared/utils/keyLimits.js";
+import { keyLimitStatus, validateKeyLimitInput, validateKeyNameInput, validateKeyNoteInput } from "@/shared/utils/keyLimits.js";
 
 export const dynamic = "force-dynamic";
 
@@ -26,18 +26,19 @@ export async function GET() {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { name } = body;
 
-    if (!name) {
-      return NextResponse.json({ error: "Name is required" }, { status: 400 });
-    }
+    const name = validateKeyNameInput(body?.name);
+    if (!name.ok) return NextResponse.json({ error: name.error }, { status: 400 });
+
+    const note = validateKeyNoteInput(body?.note);
+    if (!note.ok) return NextResponse.json({ error: note.error }, { status: 400 });
 
     const limits = validateKeyLimitInput(body);
     if (!limits.ok) return NextResponse.json({ error: limits.error }, { status: 400 });
 
     // Always get machineId from server
     const machineId = await getConsistentMachineId();
-    const apiKey = await createApiKey(name, machineId, limits.value);
+    const apiKey = await createApiKey(name.value, machineId, limits.value, note.value);
 
     return NextResponse.json({
       key: apiKey.key,

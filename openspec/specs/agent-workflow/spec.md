@@ -250,6 +250,26 @@ EasyTier 节点 SHALL 以 `--no-listener` + `--disable-upnp` 启动（已验证�
 - **WHEN** 轮询 volcengine-ark-plan 余量
 - **THEN** 以 IAM AK/SK V4 签名调用 GetAFPUsage（SK 可能以 base64 padding "==" 结尾，须整体读取）；生成 5 小时 / 本周 / 本月三张卡片，Quota=0 的窗口跳过，AFPDaily 不生成卡片；未配置 AK/SK 时返回提示消息且不发起请求（ARK API Key 查不了余量）
 
+
+### Requirement: API 密钥独立管理页
+API 密钥管理 SHALL 作为独立菜单页 `/dashboard/api-keys`（导航项 "API Keys"，位于 "Endpoint" 之后）存在，端点页 SHALL 不再管理密钥：`EndpointPageClient` SHALL 移除密钥卡片、新建/编辑密钥弹窗以及全部密钥专用的状态、处理函数与导入（`keys`、`visibleKeys`、`showAddModal`、`newKey*`、`createError`、`editKey`/`editName`/`editNote`/`editLimits`/`editError`、`handleCreateKey`、`handleDeleteKey`、`handleToggleKey`、`handleUpdateKeyAccess`、`handleEditKey`、`handleSaveKeyEdit`、`toggleKeyVisibility`、`fetchKeys` 等），SHALL 保留端点卡片、本地/隧道/Tailscale/EasyTier 行与隧道安全告警。"Require API key" 开关与其安全告警 SHALL 随密钥管理迁移到密钥页：状态行 SHALL 随开关状态变化（开启显示保护提示、关闭显示暴露提示），远程主机且开关关闭时 SHALL 显示既有的 `SecurityWarning`。新建密钥 SHALL 单步完成（名称 + 备注 + 限额字段同屏），成功后 SHALL 自动在列表中显示新密钥明文（POST 返回的 `id` 加入显示集合）并以通知反馈，SHALL NOT 再弹出"仅此一次"复制弹窗。列表 SHALL 提供按名称或备注的大小写不敏感搜索与状态筛选（全部/启用/暂停/受限，带实时计数，筛选逻辑 SHALL 为可单测的纯函数 `filterApiKeys`）；行操作（编辑、暂停/恢复、删除）与显示/复制 SHALL 恒可见（SHALL NOT 依赖悬停显示）；暂停、删除、限制访问 SHALL 沿用既有确认弹窗模式。新增用户可见文案 SHALL 进入全部 34 个字典（zh-CN/zh-TW 为真实中文）。
+
+#### Scenario: 端点页不再出现密钥管理
+- **WHEN** 用户打开 `/dashboard/endpoint`
+- **THEN** 页面仅包含端点卡片（本地/隧道/Tailscale/EasyTier）与安全告警，无密钥列表、无新建/编辑密钥弹窗；侧边栏显示 "Endpoint" 与独立的 "API Keys" 两项
+
+#### Scenario: 单步创建并自动显示新密钥
+- **WHEN** 用户在 `/dashboard/api-keys` 填写名称（与可选备注、限额）并创建
+- **THEN** 请求为一次 `POST /api/keys`（携带 `name` 与 `note`），成功后弹窗关闭、列表刷新，新密钥在列表中立即以明文显示并可复制，同时弹出成功通知
+
+#### Scenario: 搜索与状态筛选
+- **WHEN** 用户输入关键词并选择 "Paused" 筛选
+- **THEN** 列表仅显示名称或备注包含该关键词（大小写不敏感）且 `isActive === false` 的密钥；无匹配时显示"无匹配"空态（区别于完全无密钥的空态）
+
+#### Scenario: 恒可见的行操作与确认
+- **WHEN** 用户查看任意密钥行（宽屏表格或窄屏卡片）
+- **THEN** 显示/复制、编辑、暂停/恢复开关与删除按钮均直接可见（不依赖 hover）；暂停与删除分别弹出确认框，限制访问复用既有确认流程
+
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：
   ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表

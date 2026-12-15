@@ -1,7 +1,7 @@
 // Per-API-key usage limit + expiry. Pure helpers shared by the /v1 gate, the
 // keys API and the dashboard. Calendar periods follow server local time (same
 // as the usage dashboard's day keys); weeks start Monday.
-import { KEY_LIMIT_TYPES, KEY_LIMIT_RESETS, KEY_LIMIT_MAX } from "@/shared/constants/apiKeys.js";
+import { KEY_LIMIT_TYPES, KEY_LIMIT_RESETS, KEY_LIMIT_MAX, API_KEY_NAME_MAX_LENGTH, API_KEY_NOTE_MAX_LENGTH } from "@/shared/constants/apiKeys.js";
 
 const TYPE_VALUES = KEY_LIMIT_TYPES.map((t) => t.value);
 const RESET_VALUES = KEY_LIMIT_RESETS.map((r) => r.value);
@@ -92,4 +92,33 @@ export function validateKeyLimitInput(body) {
     }
   }
   return { ok: true, value };
+}
+
+// ---- Key metadata validators (shared by POST/PUT /api/keys) ----
+// Same { ok, value } style as validateKeyLimitInput; error strings are part of
+// the API contract (clients and tests assert them).
+
+/** Validates a create/update `name`: required non-empty trimmed string within bounds. */
+export function validateKeyNameInput(name) {
+  if (typeof name !== "string" || !name.trim()) {
+    return { ok: false, error: "Name is required" };
+  }
+  const trimmed = name.trim();
+  if (trimmed.length > API_KEY_NAME_MAX_LENGTH) {
+    return { ok: false, error: `Name must be ${API_KEY_NAME_MAX_LENGTH} characters or fewer` };
+  }
+  return { ok: true, value: trimmed };
+}
+
+/** Validates a create/update `note`: optional; undefined/null -> null; trimmed within bounds. */
+export function validateKeyNoteInput(note) {
+  if (note === undefined || note === null) return { ok: true, value: null };
+  if (typeof note !== "string") {
+    return { ok: false, error: "Note must be a string" };
+  }
+  const trimmed = note.trim();
+  if (trimmed.length > API_KEY_NOTE_MAX_LENGTH) {
+    return { ok: false, error: `Note must be ${API_KEY_NOTE_MAX_LENGTH} characters or fewer` };
+  }
+  return { ok: true, value: trimmed || null };
 }

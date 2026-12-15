@@ -1,14 +1,16 @@
 "use client";
 
-// Per-API-key access control on the Endpoint page.
-// "Restrict access" toggle per key; when on, the key may call only the listed
-// combos/models, shown as removable badges. Entries are picked with the same
-// shared ModelSelectModal the combo editor uses (combos first, then models).
+// Per-API-key access control, rendered INSIDE the access drawer on the
+// api-keys page. Top: "Restrict access" toggle. When restricted: the allowed
+// model list (removable rows) and an "Add model" button opening the shared
+// ModelSelectModal. The row itself only shows a summary chip — all editing
+// lives here.
 import { useState } from "react";
 import PropTypes from "prop-types";
-import { Toggle, ModelSelectModal } from "@/shared/components";
+import { Button, Toggle, ModelSelectModal } from "@/shared/components";
+import { translate } from "@/i18n/runtime";
 
-export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict, inline = false }) {
+export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict }) {
   const access = apiKey.access || { restricted: false, allow: [] };
   const [pickerOpen, setPickerOpen] = useState(false);
   const [activeProviders, setActiveProviders] = useState([]);
@@ -34,38 +36,51 @@ export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict,
   const remove = (value) => setAllow(access.allow.filter((e) => e !== value));
 
   return (
-    <div className={inline ? "" : "mt-2"} data-testid="key-access">
-      <Toggle
-        size="sm"
-        checked={access.restricted}
-        label="Restrict access"
-        onChange={(checked) => (checked ? onRequestRestrict() : onChange({ restricted: false, allow: access.allow }))}
-      />
+    <div className="flex flex-col gap-4" data-testid="key-access">
+      <div className="flex items-center justify-between gap-3">
+        <Toggle
+          size="sm"
+          checked={access.restricted}
+          label={translate("Restrict access")}
+          onChange={(checked) => (checked ? onRequestRestrict() : onChange({ restricted: false, allow: access.allow }))}
+        />
+      </div>
+      {!access.restricted && (
+        <p className="text-xs text-text-muted">When restricted, this key can only call the models listed below.</p>
+      )}
       {access.restricted && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {access.allow.length === 0 && (
-            <span className="text-xs text-orange-500">No combos or models allowed — this key can call nothing.</span>
-          )}
-          {access.allow.map((entry) => (
-            <span key={entry} className="flex items-center gap-1 rounded-xl border border-brand-500/30 bg-brand-500/10 px-2 py-0.5 font-mono text-xs text-text-main">
-              {entry}
-              <button
-                onClick={() => remove(entry)}
-                className="rounded text-text-muted hover:text-red-500"
-                title={`Remove ${entry}`}
-                aria-label={`Remove ${entry}`}
-              >
-                <span className="material-symbols-outlined leading-none" style={{ fontSize: "12px" }}>close</span>
-              </button>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-text-main">Allowed models</span>
+            <span className="text-xs tabular-nums text-text-muted">
+              {access.allow.length} {translate("models")}
             </span>
-          ))}
-          <button
-            onClick={openPicker}
-            className="flex items-center gap-0.5 rounded-xl border border-dashed border-black/10 px-2 py-0.5 text-xs font-medium text-primary hover:border-brand-500/50 dark:border-white/10"
-          >
-            <span className="material-symbols-outlined leading-none" style={{ fontSize: "14px" }}>add</span>
-            Add combo or model
-          </button>
+          </div>
+          {access.allow.length === 0 ? (
+            <p className="text-xs text-text-muted">
+              0 {translate("models")}
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {access.allow.map((entry) => (
+                <li key={entry} className="flex items-center justify-between gap-2 rounded-lg border border-border px-2.5 py-1.5">
+                  <code className="min-w-0 break-all font-mono text-xs text-text-main">{entry}</code>
+                  <button
+                    type="button"
+                    onClick={() => remove(entry)}
+                    className="flex size-7 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-red-500/10 hover:text-red-500"
+                    title={`Remove ${entry}`}
+                    aria-label={`Remove ${entry}`}
+                  >
+                    <span className="material-symbols-outlined text-[16px]">delete</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Button icon="add" size="sm" variant="secondary" className="self-start" onClick={openPicker}>
+            Add model
+          </Button>
         </div>
       )}
       {pickerOpen && (
@@ -93,5 +108,4 @@ KeyAccessControls.propTypes = {
   }).isRequired,
   onChange: PropTypes.func.isRequired,
   onRequestRestrict: PropTypes.func.isRequired,
-  inline: PropTypes.bool,
 };

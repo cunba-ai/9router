@@ -49,7 +49,7 @@ export async function getApiKeyByKey(key) {
   return rowToKey(row);
 }
 
-export async function createApiKey(name, machineId, limits = {}) {
+export async function createApiKey(name, machineId, limits = {}, note = null) {
   if (!machineId) throw new Error("machineId is required");
   const db = await getAdapter();
   const { generateApiKeyWithMachine } = await import("@/shared/utils/apiKey");
@@ -57,7 +57,7 @@ export async function createApiKey(name, machineId, limits = {}) {
   const apiKey = {
     id: uuidv4(),
     name,
-    note: null,
+    note: note || null,
     key: result.key,
     machineId,
     isActive: true,

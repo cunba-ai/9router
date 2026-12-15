@@ -6,8 +6,8 @@ import PropTypes from "prop-types";
 import { KEY_LIMIT_RESETS, KEY_LIMIT_WARN_RATIO } from "@/shared/constants/apiKeys.js";
 import { formatLimitAmount } from "@/shared/utils/keyLimits.js";
 
-const fmtDate = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-const fmtFullDate = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const fmtFullDate = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
 export function KeyLimitBadge({ status }) {
   if (!status?.expired && !status?.blocked) return null;
@@ -23,29 +23,36 @@ export function KeyLimitMeter({ status }) {
   const { limit, used, ratio, resetsAt, expiresAt, expired } = status;
   const pct = limit ? Math.min(100, Math.round(ratio * 100)) : 0;
   const barColor = !limit ? "" : ratio >= 1 ? "bg-red-500" : ratio >= KEY_LIMIT_WARN_RATIO ? "bg-amber-500" : "bg-primary";
-  const resetLabel = limit && (resetsAt ? `resets ${fmtDate(resetsAt)}` : KEY_LIMIT_RESETS.find((r) => r.value === limit.reset)?.per);
+  const resetPeriod = limit && KEY_LIMIT_RESETS.find((r) => r.value === limit.reset)?.per;
+  const resetLabel = limit && !resetsAt && resetPeriod;
 
   return (
     <>
       {limit && (
         <div
-          className="flex items-center gap-2 text-xs text-text-muted"
+          className="flex min-w-0 flex-col gap-1 text-xs text-text-muted"
           title={`${formatLimitAmount(limit.type, used)} of ${formatLimitAmount(limit.type, limit.value)} used (${pct}%)`}
         >
-          <div
-            role="progressbar"
-            aria-label="Usage limit"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={pct}
-            className="h-1.5 w-20 overflow-hidden rounded-full bg-black/5 dark:bg-white/10"
-          >
-            <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
+          <div className="flex min-w-0 items-center gap-2">
+            <div
+              role="progressbar"
+              aria-label="Usage limit"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={pct}
+              className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-black/5 dark:bg-white/10"
+            >
+              <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
+            </div>
+            <span className="truncate tabular-nums">
+              {formatLimitAmount(limit.type, used, { unit: false })} / {formatLimitAmount(limit.type, limit.value)}
+            </span>
           </div>
-          <span className="tabular-nums">
-            {formatLimitAmount(limit.type, used, { unit: false })} / {formatLimitAmount(limit.type, limit.value)}
-          </span>
-          <span>· {resetLabel}</span>
+          {resetsAt ? (
+            <span className="truncate">Resets {fmtDate(resetsAt)}</span>
+          ) : resetLabel ? (
+            <span className="truncate">{resetLabel}</span>
+          ) : null}
         </div>
       )}
       {expiresAt && (

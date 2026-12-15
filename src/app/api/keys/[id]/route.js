@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { deleteApiKey, getApiKeyById, updateApiKey } from "@/lib/localDb";
 import { validateKeyAccessInput } from "@/shared/utils/keyAccess.js";
-import { validateKeyLimitInput } from "@/shared/utils/keyLimits.js";
-import { API_KEY_NAME_MAX_LENGTH, API_KEY_NOTE_MAX_LENGTH } from "@/shared/constants/apiKeys.js";
+import { validateKeyLimitInput, validateKeyNameInput, validateKeyNoteInput } from "@/shared/utils/keyLimits.js";
 
 // GET /api/keys/[id] - Get single key
 export async function GET(request, { params }) {
@@ -34,24 +33,14 @@ export async function PUT(request, { params }) {
     const updateData = {};
     if (isActive !== undefined) updateData.isActive = isActive;
     if (name !== undefined) {
-      if (typeof name !== "string" || !name.trim()) {
-        return NextResponse.json({ error: "Name is required" }, { status: 400 });
-      }
-      const trimmed = name.trim();
-      if (trimmed.length > API_KEY_NAME_MAX_LENGTH) {
-        return NextResponse.json({ error: `Name must be ${API_KEY_NAME_MAX_LENGTH} characters or fewer` }, { status: 400 });
-      }
-      updateData.name = trimmed;
+      const checkedName = validateKeyNameInput(name);
+      if (!checkedName.ok) return NextResponse.json({ error: checkedName.error }, { status: 400 });
+      updateData.name = checkedName.value;
     }
     if (note !== undefined) {
-      if (note !== null && typeof note !== "string") {
-        return NextResponse.json({ error: "Note must be a string" }, { status: 400 });
-      }
-      const trimmed = (note || "").trim();
-      if (trimmed.length > API_KEY_NOTE_MAX_LENGTH) {
-        return NextResponse.json({ error: `Note must be ${API_KEY_NOTE_MAX_LENGTH} characters or fewer` }, { status: 400 });
-      }
-      updateData.note = trimmed || null;
+      const checkedNote = validateKeyNoteInput(note);
+      if (!checkedNote.ok) return NextResponse.json({ error: checkedNote.error }, { status: 400 });
+      updateData.note = checkedNote.value;
     }
     if (access !== undefined) {
       const checked = validateKeyAccessInput(access);
