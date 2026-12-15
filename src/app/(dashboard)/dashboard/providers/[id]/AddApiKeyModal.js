@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { Button, Badge, Input, Modal, Select } from "@/shared/components";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
 import { nextConnectionName, planBulkAdd } from "@/shared/utils/bulkAdd";
 import AzureDeploymentPoolFields from "@/shared/components/AzureDeploymentPoolFields";
+import UsageCredentialFields from "@/shared/components/UsageCredentialFields";
 import { parseAzureDeploymentNames } from "open-sse/providers/azureDeployment.js";
 
 const BULK_PLACEHOLDER = `name1|sk-key1\nname2|sk-key2\nsk-key-only-auto-named`;
@@ -29,6 +30,9 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   // Registry-declared: names the providerSpecificData field that stands in for an API key, so
   // a provider whose credential lives outside the key field can be saved without one.
   const apiKeyOptionalWith = AI_PROVIDERS?.[provider]?.apiKeyOptionalWith || null;
+  // Registry-declared extra credential used only by the quota fetcher (e.g. a cloud
+  // AK/SK pair) — separate from the inference key, stored per connection.
+  const usageCredential = AI_PROVIDERS?.[provider]?.usageCredential || null;
   const providerRegions = AI_PROVIDERS?.[provider]?.regions || null;
   const defaultRegion = AI_PROVIDERS?.[provider]?.defaultRegion || providerRegions?.[0]?.id || "";
 
@@ -57,6 +61,10 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
     sessionToken: "",
   });
   const [region, setRegion] = useState(defaultRegion);
+  // Per-connection quota-credential fields (registry usageCredential). Kept outside
+  // formData and cleared on every open: stored values are write-only server-side, so
+  // the dialog always starts blank.
+  const [usageCredData, setUsageCredData] = useState({});
   const [validating, setValidating] = useState(false);
   const [validationResult, setValidationResult] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -67,6 +75,18 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   // taken. existingNames arrives as a new array every render, so depend on a
   // stable key to avoid resetting what the user is typing.
   const existingNamesKey = (existingNames || []).join("\n");
+  // Quota credentials start blank on every open. Cleared on the open edge only:
+  // a parent refresh that changes existingNames/providerName while the dialog is
+  // open must not wipe what the user already typed.
+  const wasOpenRef = useRef(false);
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      setUsageCredData(
+        Object.fromEntries((usageCredential?.fields || []).map((field) => [field.key, ""])),
+      );
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen, usageCredential]);
   useEffect(() => {
     if (!isOpen) return;
     const names = existingNamesKey ? existingNamesKey.split("\n") : [];
@@ -107,11 +127,11 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   const [bulkResult, setBulkResult] = useState(null); // { success, failed }
 
   const buildProviderSpecificData = () => {
+    let base;
     if (isOllamaLocal && formData.ollamaHostUrl.trim()) {
-      return { baseUrl: formData.ollamaHostUrl.trim() };
-    }
-    if (isAzure) {
-      return {
+      base = { baseUrl: formData.ollamaHostUrl.trim() };
+    } else if (isAzure) {
+      base = {
         azureEndpoint: azureData.azureEndpoint,
         apiVersion: azureData.apiVersion,
         deployment: azureData.deployment,
@@ -119,11 +139,9 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
         ...(azureData.deploymentMode === "pool" ? { enabledModels: azurePool } : {}),
         organization: azureData.organization,
       };
-    }
-    if (isCloudflareAi) {
-      return { accountId: cloudflareData.accountId };
-    }
-    if (usesAwsCredentialForm) {
+    } else if (isCloudflareAi) {
+      base = { accountId: cloudflareData.accountId };
+    } else if (usesAwsCredentialForm) {
       // Only send what the user filled in: an empty `profile` would otherwise select profile
       // mode and shadow static keys, since detectCredentialMode prefers a profile.
       const data = {};
@@ -131,17 +149,35 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
       if (bedrockData.region.trim()) data.region = bedrockData.region.trim();
       if (bedrockData.accessKeyId.trim()) data.accessKeyId = bedrockData.accessKeyId.trim();
       if (bedrockData.sessionToken.trim()) data.sessionToken = bedrockData.sessionToken.trim();
-      return Object.keys(data).length ? data : undefined;
+      base = Object.keys(data).length ? data : undefined;
+    } else if (providerRegions && region) {
+      base = { region };
     }
-    if (providerRegions && region) {
-      return { region };
+
+    // Registry-declared quota credential fields merge on top of whatever lane this
+    // provider took: only filled keys are sent, so an all-blank form keeps today's
+    // behavior (no providerSpecificData keys added at all).
+    const usageFields = {};
+    for (const field of usageCredential?.fields || []) {
+      const value = (usageCredData[field.key] || "").trim();
+      if (value) usageFields[field.key] = value;
     }
-    return undefined;
+    if (!base) return Object.keys(usageFields).length ? usageFields : undefined;
+    return Object.keys(usageFields).length ? { ...base, ...usageFields } : base;
   };
 
   // One place decides whether the credential requirement is met. The button's disabled state and
   // handleSubmit's early return both read it; encoding the rule twice is what let Save look
   // clickable while silently doing nothing for profile-only Bedrock connections.
+  // A half-filled quota credential would mix a connection-level key with the
+  // deployment-wide .env fallback and fail upstream auth silently: usage fields
+  // are either all blank or all filled.
+  const usageCredentialComplete = () => {
+    const fields = usageCredential?.fields || [];
+    const filled = fields.filter((field) => (usageCredData[field.key] || "").trim());
+    return filled.length === 0 || filled.length === fields.length;
+  };
+
   const apiKeySatisfied = () => {
     const psd = buildProviderSpecificData();
     if (apiKeyOptionalWith && psd?.[apiKeyOptionalWith]) return true;
@@ -170,6 +206,7 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   const handleSubmit = async () => {
     if (!provider) return;
     if (!isOllamaLocal && !apiKeySatisfied()) return;
+    if (!usageCredentialComplete()) return;
     if (!isOllamaLocal) {
       // Non-ollama providers require a name
       if (!formData.name) return;
@@ -360,6 +397,19 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
               <Button onClick={handleValidate} disabled={!apiKeySatisfied() || validating || saving} variant="secondary">
                 {validating ? "Checking..." : "Check"}
               </Button>
+            </div>
+          </div>
+        )}
+        {usageCredential && (
+          <div className="bg-sidebar/50 p-4 rounded-lg border border-accent/20">
+            <h3 className="font-semibold mb-3 text-sm">{usageCredential.title}</h3>
+            <p className="text-xs text-text-muted mb-3">{usageCredential.prompt}</p>
+            <div className="flex flex-col gap-3">
+              <UsageCredentialFields
+                fields={usageCredential.fields}
+                values={usageCredData}
+                onChange={(key, value) => setUsageCredData((prev) => ({ ...prev, [key]: value }))}
+              />
             </div>
           </div>
         )}

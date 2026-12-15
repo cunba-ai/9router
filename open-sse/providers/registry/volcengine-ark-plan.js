@@ -27,7 +27,7 @@ export default {
     textIcon: "ARP",
     website: "https://www.volcengine.com/product/ark",
     notice: {
-      text: "火山引擎 Ark Token Plan 订阅（api/plan 网关）。仅支持 Token Plan key；与编码网关（api/coding，volcengine-ark）的 key 不通用，互为 401。按量付费 key 请改用自定义 OpenAI 兼容节点。",
+      text: "火山引擎 Ark Token Plan 订阅（api/plan 网关）。仅支持 Token Plan key；与编码网关（api/coding，volcengine-ark）的 key 不通用，互为 401。按量付费 key 请改用自定义 OpenAI 兼容节点。余量查询：可在添加连接时填写云厂商 AK/SK，或在配额卡片补填；未填时回退运行环境 .env（VOLCENGINE_ACCESS_KEY_ID / VOLCENGINE_ACCESS_SECRET_KEY，火山引擎 IAM AccessKey，需 Ark 读权限），Token Plan key 本身无法查询余量。",
       apiKeyUrl: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
     },
   },
@@ -42,6 +42,30 @@ export default {
   features: {
     usage: true,
     usageApikey: true,
+  },
+  // 余量查询走火山引擎 OpenTOP 签名（IAM AK/SK），与推理用的 Token Plan key 无关，
+  // 凭据按连接独立保存于 providerSpecificData；未填时回退运行环境 .env。字段键必须
+  // 与 services/usage/volcengineArkPlan.js 读取的 providerSpecificData 键逐字一致
+  // （注意密钥键是 accessSecretKey，不是 accessKeySecret）。
+  usageCredential: {
+    title: "余量查询凭据",
+    prompt: "余量查询需要火山引擎 IAM AccessKey（需 Ark 读权限），与推理用的 Token Plan key 无关。可在此按连接填写；未填时回退运行环境 .env（VOLCENGINE_ACCESS_KEY_ID / VOLCENGINE_ACCESS_SECRET_KEY）。",
+    fields: [
+      {
+        key: "accessKeyId",
+        label: "AccessKey ID",
+        placeholder: "AKLT...",
+        secret: false,
+        required: true,
+      },
+      {
+        key: "accessSecretKey",
+        label: "Secret Access Key",
+        placeholder: "火山引擎 IAM Secret Access Key",
+        secret: true,
+        required: true,
+      },
+    ],
   },
   transport: {
     baseUrl: "https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions",

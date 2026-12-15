@@ -33,7 +33,7 @@ export default {
     textIcon: "TH",
     website: "https://console.cloud.tencent.com/lkeap/tokenhub",
     notice: {
-      text: "腾讯云 TokenHub Token Plan 个人版订阅（tokenhub.tencentmaas.com，通用 / Hy 两个套餐共用一把 sk-tp- key）。仅支持 Token Plan 套餐 key；按量付费 key 请改用自定义 OpenAI 兼容节点（tokenhub.tencentmaas.com/v1）。余量查询：在运行环境 .env 配置 TENCENT_SECRET_ID / TENCENT_SECRET_KEY（腾讯云 API 密钥，需 tokenhub 读权限），sk-tp- key 本身无法查询余量。",
+      text: "腾讯云 TokenHub Token Plan 个人版订阅（tokenhub.tencentmaas.com，通用 / Hy 两个套餐共用一把 sk-tp- key）。仅支持 Token Plan 套餐 key；按量付费 key 请改用自定义 OpenAI 兼容节点（tokenhub.tencentmaas.com/v1）。余量查询：可在添加连接时填写云厂商密钥，或在配额卡片补填；未填时回退运行环境 .env（TENCENT_SECRET_ID / TENCENT_SECRET_KEY，腾讯云 API 密钥，需 tokenhub 读权限），sk-tp- key 本身无法查询余量。",
       apiKeyUrl: "https://console.cloud.tencent.com/lkeap/tokenhub",
     },
   },
@@ -45,6 +45,30 @@ export default {
   features: {
     usage: true,
     usageApikey: true,
+  },
+  // 余量查询走腾讯云 API 签名（DescribeTokenPlanPersonalPackage），与推理用的
+  // sk-tp- key 无关，凭据按连接独立保存于 providerSpecificData；未填时回退运行
+  // 环境 .env。字段键必须与 services/usage/tencentTokenhub.js 读取的
+  // providerSpecificData 键逐字一致。
+  usageCredential: {
+    title: "余量查询凭据",
+    prompt: "余量查询需要腾讯云 API 密钥（需 tokenhub 读权限），与推理用的 sk-tp- key 无关。可在此按连接填写；未填时回退运行环境 .env（TENCENT_SECRET_ID / TENCENT_SECRET_KEY）。",
+    fields: [
+      {
+        key: "secretId",
+        label: "Secret ID",
+        placeholder: "AKID...",
+        secret: false,
+        required: true,
+      },
+      {
+        key: "secretKey",
+        label: "Secret Key",
+        placeholder: "腾讯云 API 密钥 SecretKey",
+        secret: true,
+        required: true,
+      },
+    ],
   },
   transport: {
     baseUrl: "https://tokenhub.tencentmaas.com/plan/v3/chat/completions",

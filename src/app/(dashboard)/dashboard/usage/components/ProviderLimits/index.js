@@ -1306,6 +1306,19 @@ export default function ProviderLimits() {
                         </span>
                       </button>
                     </Tooltip>
+                    {usageCredential && (
+                      <Tooltip text="Edit usage credentials">
+                        <button
+                          type="button"
+                          disabled={rowBusy}
+                          onClick={() => setUsageCredentialConnection(conn)}
+                          aria-label="Edit usage credentials"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-text-muted hover:text-primary transition-colors disabled:opacity-50"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">key</span>
+                        </button>
+                      </Tooltip>
+                    )}
                     <Tooltip text="Edit connection">
                       <button
                         type="button"

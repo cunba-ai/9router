@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import PropTypes from "prop-types";
-import { Button, Input, Modal } from "@/shared/components";
+import { Button, Modal } from "@/shared/components";
+import UsageCredentialFields from "@/shared/components/UsageCredentialFields";
 
 // Provider-declared extra credential for quota reads (registry `usageCredential`).
 // Write-only by design: stored values never come back from the server, so leaving
@@ -86,23 +87,12 @@ export default function UsageCredentialModal({
         {credential?.prompt && (
           <p className="text-xs leading-relaxed text-text-muted">{credential.prompt}</p>
         )}
-        {fields.map((field) => (
-          <Input
-            key={field.key}
-            label={field.label}
-            type={field.secret ? "password" : "text"}
-            placeholder={field.placeholder}
-            hint={field.hint}
-            value={values[field.key] || ""}
-            onChange={(event) =>
-              setValues((prev) => ({ ...prev, [field.key]: event.target.value }))
-            }
-            autoComplete="off"
-            spellCheck={false}
-            disabled={saving}
-            required={field.required}
-          />
-        ))}
+        <UsageCredentialFields
+          fields={fields}
+          values={values}
+          onChange={(key, value) => setValues((prev) => ({ ...prev, [key]: value }))}
+          disabled={saving}
+        />
         {error && <p className="text-xs text-red-500">{error}</p>}
         {credential?.helpUrl && (
           <a

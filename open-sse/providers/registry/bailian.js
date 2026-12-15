@@ -31,7 +31,7 @@ export default {
     textIcon: "BL",
     website: "https://bailian.console.aliyun.com",
     notice: {
-      text: "阿里云百炼 Token Plan 订阅（token-plan.cn-beijing.maas.aliyuncs.com）。仅支持 Token Plan 订阅 key；按量付费 key 请改用自定义 OpenAI 兼容节点。余量查询：在部署环境 .env 配置 BAILIAN_ACCESS_KEY_ID / BAILIAN_ACCESS_KEY_SECRET（阿里云 RAM AccessKey，需百炼读权限）。",
+      text: "阿里云百炼 Token Plan 订阅（token-plan.cn-beijing.maas.aliyuncs.com）。仅支持 Token Plan 订阅 key；按量付费 key 请改用自定义 OpenAI 兼容节点。余量查询：可在添加连接时填写云厂商 AK/SK，或在配额卡片补填；未填时回退部署环境 .env（BAILIAN_ACCESS_KEY_ID / BAILIAN_ACCESS_KEY_SECRET，阿里云 RAM AccessKey，需百炼读权限）。",
       apiKeyUrl: "https://bailian.console.aliyun.com/?apiKey=1",
     },
   },
@@ -43,6 +43,29 @@ export default {
   features: {
     usage: true,
     usageApikey: true,
+  },
+  // 余量查询走 console 网关（RAM AccessKey 签名），与推理用的 sk- key 无关，凭据按
+  // 连接独立保存于 providerSpecificData；未填时回退部署环境 .env。字段键必须与
+  // services/usage/bailian.js 读取的 providerSpecificData 键逐字一致。
+  usageCredential: {
+    title: "余量查询凭据",
+    prompt: "余量查询需要阿里云 RAM AccessKey（需百炼读权限），与推理用的 sk- key 无关。可在此按连接填写；未填时回退部署环境 .env（BAILIAN_ACCESS_KEY_ID / BAILIAN_ACCESS_KEY_SECRET）。",
+    fields: [
+      {
+        key: "accessKeyId",
+        label: "AccessKey ID",
+        placeholder: "LTAI...",
+        secret: false,
+        required: true,
+      },
+      {
+        key: "accessKeySecret",
+        label: "AccessKey Secret",
+        placeholder: "阿里云 RAM AccessKey Secret",
+        secret: true,
+        required: true,
+      },
+    ],
   },
   transport: {
     baseUrl: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",

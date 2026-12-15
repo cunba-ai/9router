@@ -300,6 +300,21 @@ Usage → Details 标签页 SHALL 增加 "Requester" 列，紧随 "Model" 列之
 - **WHEN** 用户打开 Usage → Details 标签页
 - **THEN** Requester 表头紧随 Model 之后、Provider 之前；加载中与空态行 colSpan 为 10，覆盖全部列
 
+### Requirement: 连接级配额查询凭据
+token-plan 类供应商（bailian、tencent-tokenhub、volcengine-ark-plan）的余量查询凭据（云厂商 AK/SK，与推理用的 sk- key 无关）SHALL 按连接保存于该连接的 `providerSpecificData`，字段键 SHALL 与对应配额查询器（open-sse/services/usage/ 下 bailian.js / tencentTokenhub.js / volcengineArkPlan.js）读取的 `providerSpecificData` 键逐字一致（bailian：accessKeyId / accessKeySecret；tencent-tokenhub：secretId / secretKey；volcengine-ark-plan：accessKeyId / accessSecretKey）。凭据 SHALL 为 write-only：任何 GET 响应 SHALL NOT 回显已存值。供应商注册表 SHALL 以 `usageCredential` 声明该凭据（title、prompt、fields，secret 字段标 secret），声明经 `buildProviderEntry` 原样透传进 AI_PROVIDERS；添加连接弹窗（AddApiKeyModal）与配额卡片（ProviderLimits）SHALL 均提供填写入口（弹窗在 API Key 输入框下方渲染声明字段，仅并入已填写的键；卡片头部在声明存在时常驻"编辑凭据"按钮，复用 UsageCredentialModal，空值保留已存值）。未填写时查询器 SHALL 回退部署环境 .env（BAILIAN_ACCESS_KEY_ID / BAILIAN_ACCESS_KEY_SECRET、TENCENT_SECRET_ID / TENCENT_SECRET_KEY、VOLCENGINE_ACCESS_KEY_ID / VOLCENGINE_ACCESS_SECRET_KEY）。
+
+#### Scenario: 两个连接分属两个云账号时各自显示自己的配额
+- **WHEN** 同一供应商（如 bailian）配置两个连接，连接 A 的 providerSpecificData 存有云账号 A 的 AK/SK，连接 B 存有云账号 B 的 AK/SK
+- **THEN** 配额查询器分别用各自连接的 AK/SK 签名查询，两张配额卡片显示各自云账号的余量，不再共用 .env 里全局一份凭据
+
+#### Scenario: 声明字段键与查询器读取键保持一致
+- **WHEN** 注册表 usageCredential.fields 的键集合与查询器源码中 `providerSpecificData?.<key>` 读取的键集合被回归测试比对
+- **THEN** 三个供应商两集合均相等；键不匹配（会静默回退 .env、使按连接凭据失效）时测试失败
+
+#### Scenario: 未填凭据回退部署环境 .env
+- **WHEN** 一个连接的 providerSpecificData 中未存配额查询凭据（添加时留空、卡片未补填）
+- **THEN** 查询器回退对应 .env 变量；两者皆缺时配额卡片返回引导文案与"补填凭据"空态而非报错
+
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：
   ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表
