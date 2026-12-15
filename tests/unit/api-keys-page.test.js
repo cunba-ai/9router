@@ -7,8 +7,6 @@ import { filterApiKeys } from "@/app/(dashboard)/dashboard/api-keys/filterKeys.j
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf-8");
 const clientSource = read("../../src/app/(dashboard)/dashboard/api-keys/ApiKeysPageClient.js");
-// Mirrors the component's constant so the test asserts the same value it uses.
-const ACTIONS_TRACK = clientSource.match(/const ACTIONS_TRACK = "([^"]+)"/)?.[1] ?? "";
 const pageSource = read("../../src/app/(dashboard)/dashboard/api-keys/page.js");
 const sidebarSource = read("../../src/shared/components/Sidebar.js");
 const endpointSource = read("../../src/app/(dashboard)/dashboard/endpoint/EndpointPageClient.js");
@@ -226,21 +224,41 @@ describe("api-keys page wiring", () => {
     // Eight tracks — Name | Key | Limit | Reset | Used | Access | Created | Actions.
     // Pin the SHAPE only: widths and units (fr / px minimums) are a tuning knob
     // that changed several times in review to stop columns overlapping.
-    // ROW_GRID is a template literal in the component; resolve the Actions
-    // placeholder to the real constant so the template is asserted as rendered.
-    const rowGridRaw = clientSource.match(/const ROW_GRID = `([^`]+)`/)?.[1] ?? "";
-    const rowGrid = rowGridRaw.replace("\${ACTIONS_TRACK}", ACTIONS_TRACK);
-    expect(rowGrid).toContain("grid-cols-[");
-    const template = rowGrid.match(/grid-cols-\[([^\]]+)\]/)?.[1] ?? "";
-    expect(template.split("_")).toHaveLength(8);
+    //
+    // ROW_GRID MUST be a plain double-quoted literal. Tailwind only emits a
+    // utility whose full class name it can see in the source; interpolating the
+    // actions width made the class exist at runtime with no CSS behind it and
+    // the table collapsed into a single column. Source-text tests missed that,
+    // so this also checks the built stylesheet when one is available.
+    const literal = clientSource.match(/const ROW_GRID = "([^"]+)";/)?.[1] ?? "";
+    expect(literal, "ROW_GRID must be a double-quoted string literal, not a template literal").not.toBe("");
+    expect(clientSource).not.toMatch(/const ROW_GRID = \`/);
+    expect(literal).toContain("grid-cols-[");
+    const template = literal.match(/grid-cols-\[([^\]]+)\]/)?.[1] ?? "";
+    const tracks = template.split("_");
+    expect(tracks).toHaveLength(8);
     // The Actions track MUST be a fixed width, never `auto`: header and rows are
     // separate grid containers, and an auto track sizes itself per row (limited
     // keys carry a reset button), skewing every fr column differently per row so
-    // that the header lines up with no row. Regression lock for the misalignment.
-    const actionsTrack = template.split("_").at(-1);
-    expect(ACTIONS_TRACK).toMatch(/^\d+px$/);
-    expect(actionsTrack).toBe(`${ACTIONS_TRACK}`);
+    // that the header lines up with no row.
+    expect(tracks.at(-1)).toMatch(/^\d+px$/);
     expect(template).not.toContain("auto");
+    expect(template).not.toContain("${");
+    // Built CSS (when a production build is present): the utility must exist.
+    // This is the assertion that would have caught the interpolated class.
+    // Only meaningful against a build made FROM this source: a stale local
+    // .next would fail for the wrong reason. Skips (loudly) when the build is
+    // older than the component.
+    const cssDir = new URL("../../.next/static/css/", import.meta.url);
+    const sourceMtime = fs.statSync(new URL("../../src/app/(dashboard)/dashboard/api-keys/ApiKeysPageClient.js", import.meta.url)).mtimeMs;
+    const buildMtime = fs.existsSync(cssDir) ? Math.max(...fs.readdirSync(cssDir).map((f) => fs.statSync(new URL(f, cssDir)).mtimeMs)) : 0;
+    if (buildMtime > sourceMtime) {
+      const css = fs.readdirSync(cssDir).filter((f) => f.endsWith(".css")).map((f) => fs.readFileSync(new URL(f, cssDir), "utf-8")).join("\n");
+      // Minifiers drop the leading zero (0.8fr -> .8fr), so match either form.
+      expect(css, "built CSS must contain the grid-cols utility").toMatch(/minmax\(0,\.?0?\.8fr\)[^}]*148px/);
+    } else {
+      console.warn("[api-keys-page] built-CSS check skipped: no .next build newer than ApiKeysPageClient.js");
+    }
     // header: the old single Status column is now Limit / Reset / Used
     const header = clientSource.match(/<span>Name<\/span>[\s\S]*?<span className="text-right">Actions<\/span>/)?.[0];
     expect(header).toBeDefined();

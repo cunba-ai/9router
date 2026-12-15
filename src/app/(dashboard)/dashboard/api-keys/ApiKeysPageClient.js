@@ -32,8 +32,11 @@ const STATUS_CHIPS = API_KEY_STATUS_FILTERS.map((value) => ({ value, label: STAT
 // that track by its own button count (limited keys carry a reset button), which
 // skewed every fr column differently per row — the header then lined up with no
 // row. A fixed track wide enough for all four controls keeps all rows identical.
-const ACTIONS_TRACK = "148px"; // edit + reset + toggle + delete (4 x 32px) + 3 x 6px gaps
-const ROW_GRID = `grid grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(150px,1.1fr)_minmax(0,0.7fr)_${ACTIONS_TRACK}]`;
+// 148px = edit + reset + toggle + delete (4 x 32px) + 3 x 6px gaps. This MUST stay a
+// plain string literal: Tailwind only emits the utility for a class it can see
+// whole in the source. Interpolating the width (`${...}px`) produced the class
+// name at runtime with no CSS behind it, and the table collapsed to one column.
+const ROW_GRID = "grid grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(150px,1.1fr)_minmax(0,0.7fr)_148px]";
 
 // Short form shown in the table: the recognizable "sk-" prefix + last 4
 // characters (sk-9f2a). The full key only appears in the reveal modal.
