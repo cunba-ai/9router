@@ -9,24 +9,32 @@ const source = readFileSync(
 );
 
 describe("API key visibility guidance source verification", () => {
-  it("auto-reveals a newly created key in the list instead of a one-time modal", () => {
-    // The redesign replaced the "API Key Created" modal with auto-reveal:
-    // POST returns the new id and the page adds it to visibleKeys, so the
-    // full key is shown (and copyable) right in the list.
+  it("creates a key without a one-time modal and without auto-revealing it", () => {
+    // The redesign removed the "API Key Created" modal. The key is persisted, so
+    // the user explicitly asked NOT to auto-reveal it after creation either: the
+    // only place the full key is shown is the reveal modal, opened on request.
     expect(source).not.toContain('title="API Key Created"');
     expect(source).not.toContain(oldGuidance);
     const create = source.match(/const handleCreateKey = async \(\) => \{[\s\S]*?\n  \};/)?.[0];
     expect(create).toBeDefined();
-    expect(create).toContain("next.add(data.id)");
+    expect(create).not.toContain("next.add(data.id)");
+    expect(source).not.toContain("setVisibleKeys");
     expect(source).toContain('useNotificationStore.getState().success("API key created")');
   });
 
-  it("retains the list's reveal and copy controls", () => {
-    expect(source).toContain("revealed ? key.key : maskKey(key.key)");
-    expect(source).toContain("onClick={() => onToggleVisibility(key.id)}");
-    expect(source).toContain("onClick={() => copy(key.key, key.id)}");
-    // the page wires the row back to the shared visibility toggle
-    expect(source).toContain("onToggleVisibility={toggleKeyVisibility}");
+  it("shows the short key in the list and the full key only in the reveal modal", () => {
+    // List: sk-xxxx + an eye button; no inline reveal/copy, no full key.
+    expect(source).toContain("{shortKey(key.key)}");
+    expect(source).not.toContain("maskKey(key.key)");
+    expect(source).not.toContain("onToggleVisibility");
+    expect(source).toContain("onClick={() => onReveal(key)}");
+    // Modal: full key + copy + close.
+    const modal = source.match(/\{\/\* Reveal modal[\s\S]*?<\/Modal>/)?.[0];
+    expect(modal).toBeDefined();
+    expect(modal).toContain("{revealKey.key}");
+    expect(modal).toContain("copy(revealKey.key");
+    // Both layouts (table + card) open the same modal.
+    expect(source.match(/onReveal=\{setRevealKey\}/g)?.length).toBe(2);
   });
 
   it.each(["fa", "id", "km", "pt-BR", "th", "zh-CN"])(

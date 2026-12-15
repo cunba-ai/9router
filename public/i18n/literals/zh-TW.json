@@ -301,5 +301,7 @@
   "It will only be able to call the combos and models you add. Until you add one, it can call nothing.": "限制後，此金鑰只能呼叫你新增的組合和模型。在新增之前，它無法呼叫任何內容。",
   "Reset usage": "重置用量",
   "Usage for this key is counted from now on. Past requests stay in the usage history.": "此金鑰的用量從現在起重新計算，之前的請求仍保留在使用紀錄裡。",
-  "Requester": "請求者"
+  "Requester": "請求者",
+  "Limit": "上限",
+  "Used": "已用"
 }

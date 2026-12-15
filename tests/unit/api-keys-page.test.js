@@ -7,6 +7,8 @@ import { filterApiKeys } from "@/app/(dashboard)/dashboard/api-keys/filterKeys.j
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf-8");
 const clientSource = read("../../src/app/(dashboard)/dashboard/api-keys/ApiKeysPageClient.js");
+// Mirrors the component's constant so the test asserts the same value it uses.
+const ACTIONS_TRACK = clientSource.match(/const ACTIONS_TRACK = "([^"]+)"/)?.[1] ?? "";
 const pageSource = read("../../src/app/(dashboard)/dashboard/api-keys/page.js");
 const sidebarSource = read("../../src/shared/components/Sidebar.js");
 const endpointSource = read("../../src/app/(dashboard)/dashboard/endpoint/EndpointPageClient.js");
@@ -32,6 +34,8 @@ const NEW_LITERALS = [
   "Restrict API Key",
   "Edit API Key",
   "Copy API key",
+  "Limit",
+  "Used",
   "Edit key",
   "Delete key",
   "Limits",
@@ -148,9 +152,17 @@ describe("api-keys page wiring", () => {
     expect(fetchFn).not.toContain("Default Key");
   });
 
-  it("shows reveal/copy controls and never hover-gates the row actions", () => {
-    expect(clientSource).toContain("{revealed ? \"visibility_off\" : \"visibility\"}");
-    expect(clientSource).toContain("{copied === key.id ? \"check\" : \"content_copy\"}");
+  it("shows only the short key plus an eye button in the row, never inline copy", () => {
+    // short form sk-xxxx (first 3 + last 4 chars) is what the table shows
+    expect(clientSource).toContain("const shortKey = (fullKey) => {");
+    expect(clientSource).toContain("{shortKey(key.key)}");
+    // the only visibility button left opens the modal — no inline reveal/copy
+    const row = clientSource.match(/function ApiKeyRow\([\s\S]*?\n}\n\nexport default/)?.[0];
+    expect(row).toContain("visibility");
+    expect(row).toContain("onReveal(key)");
+    expect(row).not.toContain("content_copy");
+    expect(row).not.toContain("visibility_off");
+    expect(row).not.toContain("maskKey");
     // hover-gating used opacity-0 + group-hover on the old endpoint rows
     expect(clientSource).not.toContain("sm:opacity-0");
     expect(clientSource).not.toContain("group-hover:opacity-100");
@@ -158,11 +170,31 @@ describe("api-keys page wiring", () => {
     expect(clientSource).toContain("aria-label={`Delete API key ${key.name}`}");
   });
 
-  it("builds reveal/copy labels from translatable prefixes plus the key name", () => {
-    expect(clientSource).toContain('translate("Hide API key")');
+  it("reveals the full key in a modal with copy + close", () => {
+    expect(clientSource).toContain("const [revealKey, setRevealKey] = useState(null);");
+    // the shared Modal, small, titled with the translatable Show API key prefix
+    const modal = clientSource.match(/<Modal\n        isOpen={!!revealKey}[\s\S]*?\n      <\/Modal>/)?.[0];
+    expect(modal).toBeDefined();
+    expect(modal).toContain('size="sm"');
+    expect(modal).toContain('title={revealKey ? `${translate("Show API key")} · ${revealKey.name}` : ""}');
+    // full raw key, selectable monospace
+    expect(modal).toContain("{revealKey.key}");
+    expect(modal).toContain("select-all");
+    expect(modal).toContain("break-all");
+    expect(modal).toContain("font-mono");
+    // copy reuses the shared hook feedback, close button present
+    expect(modal).toContain("copy(revealKey.key, revealKey.id)");
+    expect(modal).toContain('{copied === revealKey.id ? "check" : "content_copy"}');
+    expect(modal).toContain('translate("Copy")');
+    expect(modal).toContain('translate("Close")');
+  });
+
+  it("builds the reveal label from a translatable prefix plus the key name", () => {
     expect(clientSource).toContain('translate("Show API key")');
-    expect(clientSource).toContain('translate("Copy API key")');
-    expect(clientSource).not.toContain("aria-label={revealed ? `Hide API key ${key.name}`");
+    // the inline reveal mechanism is fully retired
+    expect(clientSource).not.toContain("visibleKeys");
+    expect(clientSource).not.toContain("toggleKeyVisibility");
+    expect(clientSource).not.toContain("Hide API key");
   });
 
   it("renders ApiKeyRow from module level so parent re-renders do not remount rows", () => {
@@ -172,9 +204,9 @@ describe("api-keys page wiring", () => {
     const pagePos = clientSource.indexOf("export default function ApiKeysPageClient()");
     expect(rowPos).toBeGreaterThan(-1);
     expect(pagePos).toBeGreaterThan(rowPos);
-    expect(clientSource).toContain("onToggleVisibility={toggleKeyVisibility}");
-    expect(clientSource).toContain("onAccessChange={handleUpdateKeyAccess}");
-    expect(clientSource).toContain("revealed={visibleKeys.has(key.id)}");
+    // access editing lives in the drawer — the row gets no access props
+    expect(clientSource).not.toContain("onAccessChange");
+    expect(clientSource.match(/onReveal={setRevealKey}/g)?.length).toBe(2);
   });
 
   it("wires the row delete button to the real delete confirm (not restrict)", () => {
@@ -185,43 +217,76 @@ describe("api-keys page wiring", () => {
     // parent passes the dedicated handler to both layouts
     const page = clientSource.slice(clientSource.indexOf("export default function ApiKeysPageClient()"));
     expect(page.match(/onDelete={handleDeleteKey}/g)?.length).toBe(2);
-    expect(page).toContain("onRequestRestrict={handleRequestRestrict}");
+    // the row gets no restrict prop; restricting is only reachable via the drawer
+    expect(page).not.toContain("onRequestRestrict={handleRequestRestrict}");
+    expect(page).toContain("onRequestRestrict={() => handleRequestRestrict(accessDrawerKey)}");
   });
 
-  it("renders a compact 6-column row with a single-line key", () => {
-    // Six tracks, the last being the auto-sized actions track. Pin the SHAPE only:
-    // widths and units (fr / px minimums) are a tuning knob that changed several
-    // times in review to stop columns overlapping.
-    const rowGrid = clientSource.match(/const ROW_GRID = "([^"]+)"/)?.[1] ?? "";
+  it("renders a compact 8-column row with a single-line short key", () => {
+    // Eight tracks — Name | Key | Limit | Reset | Used | Access | Created | Actions.
+    // Pin the SHAPE only: widths and units (fr / px minimums) are a tuning knob
+    // that changed several times in review to stop columns overlapping.
+    // ROW_GRID is a template literal in the component; resolve the Actions
+    // placeholder to the real constant so the template is asserted as rendered.
+    const rowGridRaw = clientSource.match(/const ROW_GRID = `([^`]+)`/)?.[1] ?? "";
+    const rowGrid = rowGridRaw.replace("\${ACTIONS_TRACK}", ACTIONS_TRACK);
     expect(rowGrid).toContain("grid-cols-[");
     const template = rowGrid.match(/grid-cols-\[([^\]]+)\]/)?.[1] ?? "";
-    expect(template.split("_")).toHaveLength(6);
-    expect(template.endsWith("_auto")).toBe(true);
-    // header: 6 columns, no separate Limits header
+    expect(template.split("_")).toHaveLength(8);
+    // The Actions track MUST be a fixed width, never `auto`: header and rows are
+    // separate grid containers, and an auto track sizes itself per row (limited
+    // keys carry a reset button), skewing every fr column differently per row so
+    // that the header lines up with no row. Regression lock for the misalignment.
+    const actionsTrack = template.split("_").at(-1);
+    expect(ACTIONS_TRACK).toMatch(/^\d+px$/);
+    expect(actionsTrack).toBe(`${ACTIONS_TRACK}`);
+    expect(template).not.toContain("auto");
+    // header: the old single Status column is now Limit / Reset / Used
     const header = clientSource.match(/<span>Name<\/span>[\s\S]*?<span className="text-right">Actions<\/span>/)?.[0];
     expect(header).toBeDefined();
     expect(header).toContain("<span>Key</span>");
-    expect(header).toContain("<span>Status</span>");
+    expect(header).toContain('translate("Limit")');
+    expect(header).toContain('translate("Reset")');
+    expect(header).toContain('translate("Used")');
     expect(header).toContain("<span>Access</span>");
-    expect(header).not.toContain("<span>Limits</span>");
-    // the key code never wraps
-    // masked: one line; revealed: the full key wraps (it is longer than the column
-    // and must not be clipped — revealing exists to read the whole key)
-    expect(clientSource).toContain(
-      'className={`${revealed ? "break-all" : "whitespace-nowrap"} font-mono text-xs text-text-muted`}'
-    );
-    expect(clientSource).not.toContain('className="whitespace-nowrap font-mono text-xs text-text-muted"');
+    expect(header).not.toContain("<span>Status</span>");
+    // the key code is the short form and never wraps
+    expect(clientSource).toContain('className="whitespace-nowrap font-mono text-xs text-text-muted"');
     expect(clientSource).not.toContain("break-all font-mono");
   });
 
-  it("shows a status cell that is never empty", () => {
+  it("aligns header and rows on one grid with matching padding", () => {
+    // header row: same ROW_GRID, items-center, py-2.5
+    const headerRow = clientSource.match(/<div className=\{\`\$\{ROW_GRID\} items-center[^\n]+/)?.[0];
+    expect(headerRow).toContain("py-2.5");
+    // data row: same ROW_GRID, items-center, py-3
+    const dataRow = clientSource.match(/const shell = layout === "grid"\n    \? `[^\`]+`/)?.[0];
+    expect(dataRow).toBeDefined();
+    expect(dataRow).toContain("${ROW_GRID} items-center");
+    expect(dataRow).toContain("px-4 py-3 ");
+  });
+
+  it("splits the status column into Limit / Reset / Used figures", () => {
     expect(clientSource).toContain("Unlimited");
-    // paused pill lives in the status cell now
-    expect(clientSource).toContain(">Paused</span>");
-    // badge + meter stay reused in the same cell
+    // the meter (progress bar) is gone — explicit numbers instead
+    expect(clientSource).not.toContain("<KeyLimitMeter");
+    expect(clientSource).not.toContain("KeyLimitMeter");
+    // the badge (limit reached / expired) moved under the name
     const row = clientSource.match(/function ApiKeyRow\([\s\S]*?\n}\n\nexport default/)?.[0];
     expect(row).toContain("<KeyLimitBadge status={key.limitStatus} />");
-    expect(row).toContain("<KeyLimitMeter status={key.limitStatus} />");
+    expect(row).toContain(">Paused</span>");
+    // Limit cell: cap + period; unlimited keys say so
+    expect(row).toContain('cells ? cells.limit : translate("Unlimited")');
+    // Reset cell: date or an em dash
+    expect(row).toContain("fmtDate(key.limitStatus.resetsAt)");
+    expect(row).toContain("\"—\"");
+    // Used cell: spent / resets-in-period, "-" when never reset (figure built
+    // in limitCells, just above the row component)
+    expect(clientSource).toContain('resetCount > 0 ? resetCount : "-"');
+    // colour semantics kept on the Used figure
+    expect(clientSource).toContain("KEY_LIMIT_WARN_RATIO");
+    expect(clientSource).toContain("text-red-600 dark:text-red-400");
+    expect(clientSource).toContain("text-amber-600 dark:text-amber-400");
   });
 
   it("keeps the row one line high: access is a chip, not the inline controls", () => {
@@ -268,13 +333,14 @@ describe("api-keys page wiring", () => {
     expect(clientSource).not.toContain('rows={3}');
   });
 
-  it("creates in one step (note field) and auto-reveals the new key", () => {
+  it("creates in one step (note field) without any auto-reveal", () => {
     const create = clientSource.match(/const handleCreateKey = async \(\) => \{[\s\S]*?\n  \};/)?.[0];
     expect(create).toBeDefined();
     expect(create).toContain("note: newKeyNote");
-    expect(create).toContain("next.add(data.id)");
+    expect(create).not.toContain("data.id");
     expect(clientSource).toContain('id="new-key-note"');
     expect(clientSource).not.toContain('title="API Key Created"');
+    expect(clientSource).not.toContain("next.add");
     // the shared Note field owns the counter/maxLength
     expect(clientSource).toContain('import KeyNoteField from "../endpoint/components/KeyNoteField";');
     const noteField = read("../../src/app/(dashboard)/dashboard/endpoint/components/KeyNoteField.js");

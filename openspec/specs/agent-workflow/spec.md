@@ -315,6 +315,21 @@ token-plan 类供应商（bailian、tencent-tokenhub、volcengine-ark-plan）的
 - **WHEN** 一个连接的 providerSpecificData 中未存配额查询凭据（添加时留空、卡片未补填）
 - **THEN** 查询器回退对应 .env 变量；两者皆缺时配额卡片返回引导文案与"补填凭据"空态而非报错
 
+### Requirement: API 密钥表格的列定义与密钥弹窗
+API 密钥管理页（宽屏表格）SHALL 采用 8 列网格：Name | Key | Limit（上限）| Reset（重置）| Used（已用）| Access | Created | Actions，表头行与数据行 SHALL 使用同一 ROW_GRID、同样的 `items-center` 对齐（表头 `py-2.5`、数据行 `py-3`），除名称单元格（可含备注与徽标）外各数据单元格 SHALL 为单行 `whitespace-nowrap`。密钥列 SHALL 只显示短形式（原始密钥前 3 字符 + 末 4 字符，如 `sk-9f2a`），SHALL NOT 在表格行内展示完整密钥，SHALL NOT 提供行内复制按钮；行内眼睛按钮 SHALL 打开共享 `Modal` 弹窗（标题含可翻译的 "Show API key" 与密钥名，正文以等宽 `select-all break-all` 显示完整原始密钥，提供「复制」与「关闭」按钮）——这是用户查看明文密钥的唯一入口；创建成功 SHALL NOT 自动弹出该弹窗。原 Status 列 SHALL 拆分为：上限（限额数值与周期，无限额显示 translate("Unlimited")）、重置（下一次自动重置日期，reset 为 never 或无限额显示「—」，到期日红字提示保留在上限单元格内）、已用（`本周期已用量 / 本周期内重置次数`，本周期未重置显示 `-`，已用达上限红色、达 `KEY_LIMIT_WARN_RATIO` 琥珀色）；原 KeyLimitMeter 进度条 SHALL 移除，KeyLimitBadge 与 Paused 徽标 SHALL 移到名称单元格。重置次数 SHALL 随"重置用量"按周期累计：`apiKeys` 表新增 `usageResetCount INTEGER DEFAULT 0` 与 `usageResetPeriodKey TEXT`（新版本化迁移；`SCHEMA_VERSION` 同步 +1），`resetApiKeyUsage` 写入标记时按周期键（`limitPeriodBounds(reset, now).start.toISOString()`，reset 为 never 时恒为字符串 `"never"`）累计；`keyLimitStatus` SHALL 仅当存储的周期键等于当前周期键时输出 `resetCount = usageResetCount`，否则输出 0（进入新周期自动归零，无需定时任务）；/v1 限额闸口 `checkKeyLimits` 行为 SHALL NOT 改变。新增文案 SHALL 进入全部 34 个字典（zh-CN/zh-TW：「上限」「重置」「已用」，"Reset" 复用既有条目）。
+
+#### Scenario: 表格只露短形式，明文只在弹窗
+- **WHEN** 用户查看任意密钥行并点击密钥旁的眼睛按钮
+- **THEN** 表格中只出现 `sk-` + 末 4 位的短形式，没有行内复制按钮；弹窗显示完整原始密钥并可用「复制」按钮复制，「关闭」关闭弹窗；创建新密钥后不自动弹窗，只有成功通知
+
+#### Scenario: 三列数字替代进度条
+- **WHEN** 一个密钥设了每月 $10 上限、本周期已用 $3.20 且重置过 2 次；另一个密钥无限额
+- **THEN** 前者上限列显示 `$10.00 / 每月`、重置列显示下次重置日期、已用列显示 `$3.20 / 2`（达 80% 转琥珀、达 100% 转红）；后者三列显示「无限 / — / 无限」；两种布局都不再渲染 KeyLimitMeter 进度条
+
+#### Scenario: 重置次数跨周期自动归零
+- **WHEN** 一个密钥在本周期重置 2 次（usageResetCount = 2、periodKey 为本周期起点）后日历进入下一周期
+- **THEN** 无需任何定时任务，GET /api/keys 返回的 limitStatus.resetCount 即为 0；用户在新周期内再次重置后计数从 1 重新累计；reset 为 never 的密钥计数持续累计且周期键恒为 `"never"`
+
 <!--
   项目自有条目请追加在 ## Requirements 末尾，格式同上：
   ### Requirement: <名称> + SHALL 语句 + #### Scenario: + WHEN/THEN 列表

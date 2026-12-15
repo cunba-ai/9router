@@ -1,7 +1,7 @@
 "use client";
 
 // Standalone API-keys management page (/dashboard/api-keys). Owns the full
-// key lifecycle: create (name + note + limits in one step), reveal/copy,
+// key lifecycle: create (name + note + limits in one step), reveal (modal),
 // pause/resume, edit, restrict, delete — moved out of the Endpoint page.
 // Access editing lives in a drawer (summary chip in the row opens it), so the
 // row stays a single compact line.
@@ -13,88 +13,128 @@ import SecurityWarning from "../endpoint/components/SecurityWarning";
 import KeyAccessControls from "../endpoint/components/KeyAccessControls";
 import KeyLimitFields, { limitFormFromKey, limitFormError, limitPayloadFromForm } from "../endpoint/components/KeyLimitFields";
 import KeyNoteField from "../endpoint/components/KeyNoteField";
-import { KeyLimitBadge, KeyLimitMeter } from "../endpoint/components/KeyLimitStatus";
+import { KeyLimitBadge } from "../endpoint/components/KeyLimitStatus";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { useNotificationStore } from "@/store/notificationStore";
 import useSettingsStore from "@/store/settingsStore";
 import { translate } from "@/i18n/runtime";
-import { API_KEY_NAME_MAX_LENGTH } from "@/shared/constants/apiKeys.js";
+import { API_KEY_NAME_MAX_LENGTH, KEY_LIMIT_RESETS, KEY_LIMIT_WARN_RATIO } from "@/shared/constants/apiKeys.js";
+import { formatLimitAmount } from "@/shared/utils/keyLimits.js";
 import { filterApiKeys, matchesStatus, API_KEY_STATUS_FILTERS } from "./filterKeys";
 
 // One source for the chip values (filterKeys.js); only the labels live here.
 const STATUS_CHIP_LABELS = { all: "All", active: "Active", paused: "Paused", restricted: "Restricted" };
 const STATUS_CHIPS = API_KEY_STATUS_FILTERS.map((value) => ({ value, label: STATUS_CHIP_LABELS[value] }));
 
-// 6 columns: Name | Key | Status (incl. limits) | Access | Created | Actions
-const ROW_GRID = "grid grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,1.35fr)_minmax(150px,1.1fr)_minmax(0,0.7fr)_auto]";
+// 8 columns: Name | Key | Limit | Reset | Used | Access | Created | Actions
+// The header and every row are SEPARATE grid containers, so their track
+// sizes must not depend on row content. `auto` for Actions let each row size
+// that track by its own button count (limited keys carry a reset button), which
+// skewed every fr column differently per row — the header then lined up with no
+// row. A fixed track wide enough for all four controls keeps all rows identical.
+const ACTIONS_TRACK = "148px"; // edit + reset + toggle + delete (4 x 32px) + 3 x 6px gaps
+const ROW_GRID = `grid grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(150px,1.1fr)_minmax(0,0.7fr)_${ACTIONS_TRACK}]`;
 
-const maskKey = (fullKey) => {
-  if (!fullKey || fullKey.length <= 10) return fullKey || "";
-  return fullKey.slice(0, 6) + "•".repeat(fullKey.length - 10) + fullKey.slice(-4);
+// Short form shown in the table: the recognizable "sk-" prefix + last 4
+// characters (sk-9f2a). The full key only appears in the reveal modal.
+const shortKey = (fullKey) => {
+  if (!fullKey) return "";
+  if (fullKey.length <= 7) return fullKey;
+  return fullKey.slice(0, 3) + fullKey.slice(-4);
+};
+
+// "12月1日" style next-reset date — the header already says "Reset".
+const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+// The three limit cells (Limit / Reset / Used) as one helper so the grid
+// layout and the card layout render the exact same figures. Returns null
+// figures for keys without a limit.
+const limitCells = (status) => {
+  if (!status?.limit) return null;
+  const { limit, used, ratio, resetsAt, resetCount } = status;
+  const resetPeriod = KEY_LIMIT_RESETS.find((r) => r.value === limit.reset)?.per;
+  const usedColor = ratio >= 1
+    ? "text-red-600 dark:text-red-400"
+    : ratio >= KEY_LIMIT_WARN_RATIO ? "text-amber-600 dark:text-amber-400" : "";
+  return {
+    limit: formatLimitAmount(limit.type, limit.value) + (resetPeriod ? ` / ${translate(resetPeriod)}` : ""),
+    used: `${formatLimitAmount(limit.type, used, { unit: false })} / ${resetCount > 0 ? resetCount : "-"}`,
+    usedColor,
+  };
 };
 
 // One row (lg grid) or card (below lg) for a single key. Module-level so a
 // parent re-render (search keystroke, copied flash, confirm open) does not
 // remount every row. The access cell is a summary chip only — editing happens
-// in the drawer. Actions, reveal and copy are ALWAYS visible.
-function ApiKeyRow({ apiKeyProp: key, layout, revealed, copied, copy, onToggleVisibility, onEdit, onToggle, onDelete, onResetUsage, onAccessChange, onRequestRestrict, onOpenAccess }) {
+// in the drawer. Actions and the key-reveal button are ALWAYS visible.
+function ApiKeyRow({ apiKeyProp: key, layout, onReveal, onEdit, onToggle, onDelete, onResetUsage, onOpenAccess }) {
   const isPaused = key.isActive === false;
   const isRestricted = key.access?.restricted === true;
   const allowCount = key.access?.allow?.length || 0;
+  const cells = limitCells(key.limitStatus);
   const shell = layout === "grid"
-    ? `${ROW_GRID} items-center gap-x-4 border-b border-black/[0.03] px-4 py-3.5 dark:border-white/[0.03] last:border-b-0`
+    ? `${ROW_GRID} items-center gap-x-4 border-b border-black/[0.03] px-4 py-3 dark:border-white/[0.03] last:border-b-0`
     : "flex flex-col gap-3 border-b border-black/[0.03] py-4 last:border-b-0 dark:border-white/[0.03]";
 
   return (
     <div className={`${shell} ${isPaused ? "opacity-60" : ""}`}>
-      {/* Name + note; the paused pill moved to the Status cell */}
+      {/* Name + note; badges (limit reached / expired / paused) sit under the name */}
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-text-main">{key.name}</p>
         {key.note && (
           <p className="truncate text-xs text-text-muted" title={key.note}>{key.note}</p>
         )}
-      </div>
-
-      {/* Masked key: ONE line, never wrapped, never ellipsized; reveal/copy right after */}
-      <div className="flex min-w-0 items-center gap-1.5">
-        <div className="min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <code className={`${revealed ? "break-all" : "whitespace-nowrap"} font-mono text-xs text-text-muted`}>
-            {revealed ? key.key : maskKey(key.key)}
-          </code>
-        </div>
-        <div className="flex shrink-0 items-center">
-          <button
-            type="button"
-            aria-label={revealed ? `${translate("Hide API key")} ${key.name}` : `${translate("Show API key")} ${key.name}`}
-            onClick={() => onToggleVisibility(key.id)}
-            className="flex size-7 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
-            title={revealed ? `${translate("Hide API key")} ${key.name}` : `${translate("Show API key")} ${key.name}`}
-          >
-            <span className="material-symbols-outlined text-[16px]">{revealed ? "visibility_off" : "visibility"}</span>
-          </button>
-          <button
-            type="button"
-            aria-label={`${translate("Copy API key")} ${key.name}`}
-            onClick={() => copy(key.key, key.id)}
-            className="flex size-7 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
-          >
-            <span className="material-symbols-outlined text-[16px]">{copied === key.id ? "check" : "content_copy"}</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-1">
+          {isPaused && (
+            <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">Paused</span>
+          )}
+          <KeyLimitBadge status={key.limitStatus} />
         </div>
       </div>
 
-      {/* Status (incl. limits): never empty */}
-      <div className="flex w-full min-w-0 flex-col items-start gap-1">
-        {isPaused && (
-          <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">Paused</span>
-        )}
-        <KeyLimitBadge status={key.limitStatus} />
-        {key.limitStatus ? (
-          <KeyLimitMeter status={key.limitStatus} />
-        ) : (
-          !isPaused && <span className="text-xs text-text-muted">{translate("Unlimited")}</span>
+      {/* Short key (sk-xxxx): ONE line; the eye button opens the full-key modal */}
+      <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+        <code className="whitespace-nowrap font-mono text-xs text-text-muted">{shortKey(key.key)}</code>
+        <button
+          type="button"
+          aria-label={`${translate("Show API key")} ${key.name}`}
+          onClick={() => onReveal(key)}
+          className="flex size-7 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
+          title={`${translate("Show API key")} ${key.name}`}
+        >
+          <span className="material-symbols-outlined text-[16px]">visibility</span>
+        </button>
+      </div>
+
+      {/* Limit: the cap itself, e.g. "$10 / per month"; unlimited keys say so.
+          The <lg-only label marks the cell in the stacked card layout (the
+          table header covers lg+). The expiry hint lives INSIDE this cell
+          (never a 9th grid child). */}
+      <div className="flex min-w-0 flex-col">
+        <span className="whitespace-nowrap text-xs text-text-muted">
+          <span className="mr-1 font-medium text-text-main lg:hidden">{translate("Limit")}</span>
+          {cells ? cells.limit : translate("Unlimited")}
+        </span>
+        {key.limitStatus?.expiresAt && (
+          <span className={`whitespace-nowrap text-xs ${key.limitStatus.expired ? "text-red-600 dark:text-red-400" : "text-text-muted"}`}>
+            {key.limitStatus.expired ? translate("Expired") : `${translate("Expires")} ${fmtDate(key.limitStatus.expiresAt)}`}
+          </span>
         )}
       </div>
+
+      {/* Reset: next automatic reset date; "never" / unlimited show a dash.
+          The <lg-only label marks the cell in the stacked card layout. */}
+      <span className="whitespace-nowrap text-xs text-text-muted">
+        <span className="mr-1 font-medium text-text-main lg:hidden">{translate("Reset")}</span>
+        {cells ? (key.limitStatus.resetsAt ? fmtDate(key.limitStatus.resetsAt) : "—") : "—"}
+      </span>
+
+      {/* Used: spent in the current period / resets within it (0 resets -> "-").
+          The <lg-only label marks the cell in the stacked card layout. */}
+      <span className={`whitespace-nowrap text-xs tabular-nums ${cells?.usedColor || "text-text-muted"}`}>
+        <span className="mr-1 font-medium text-text-main lg:hidden">{translate("Used")}</span>
+        {cells ? cells.used : translate("Unlimited")}
+      </span>
 
       {/* Access: ONE compact line — summary chip opens the drawer */}
       <div className="flex min-w-0 items-center whitespace-nowrap">
@@ -188,8 +228,8 @@ export default function ApiKeysPageClient() {
   // so list edits (add/remove model, toggle) show up immediately.
   const [accessDrawerId, setAccessDrawerId] = useState(null);
 
-  // Reveal state per key id; newly created keys are auto-revealed once.
-  const [visibleKeys, setVisibleKeys] = useState(new Set());
+  // Reveal modal: the full API key is shown only here, on explicit request.
+  const [revealKey, setRevealKey] = useState(null);
 
   // Toolbar state: text search + status chip.
   const [query, setQuery] = useState("");
@@ -284,15 +324,6 @@ export default function ApiKeysPageClient() {
 
       if (res.ok) {
         await fetchKeys();
-        // Efficiency win: the fresh key is revealed in the list immediately
-        // (the id comes back from POST), so no second "copy it now" modal.
-        if (data.id) {
-          setVisibleKeys((prev) => {
-            const next = new Set(prev);
-            next.add(data.id);
-            return next;
-          });
-        }
         useNotificationStore.getState().success("API key created");
         closeAddModal();
       } else {
@@ -314,11 +345,8 @@ export default function ApiKeysPageClient() {
           const res = await fetch(`/api/keys/${id}`, { method: "DELETE" });
           if (res.ok) {
             setKeys((prev) => prev.filter((k) => k.id !== id));
-            setVisibleKeys((prev) => {
-              const next = new Set(prev);
-              next.delete(id);
-              return next;
-            });
+            // Closing the reveal modal when its key is gone avoids showing a ghost key.
+            setRevealKey((open) => (open?.id === id ? null : open));
             // Closing the drawer when its key is gone avoids editing a ghost.
             setAccessDrawerId((open) => (open === id ? null : open));
           }
@@ -436,15 +464,6 @@ export default function ApiKeysPageClient() {
       console.log("Error updating key:", error);
       setEditError("Failed to save key");
     }
-  };
-
-  const toggleKeyVisibility = (keyId) => {
-    setVisibleKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(keyId)) next.delete(keyId);
-      else next.add(keyId);
-      return next;
-    });
   };
 
   const handleRequestRestrict = (key) => {
@@ -604,12 +623,14 @@ export default function ApiKeysPageClient() {
         </Card>
       ) : (
         <Card className="lg-pane">
-          {/* lg+: aligned 6-column table; below lg: stacked cards */}
-          <div className="hidden min-w-[880px] lg:block">
-            <div className={`${ROW_GRID} items-center gap-x-4 border-b border-border px-4 pb-2 text-xs font-medium text-text-muted`}>
+          {/* lg+: aligned 8-column table; below lg: stacked cards */}
+          <div className="hidden min-w-[1000px] lg:block">
+            <div className={`${ROW_GRID} items-center gap-x-4 border-b border-border px-4 py-2.5 text-xs font-medium text-text-muted`}>
               <span>Name</span>
               <span>Key</span>
-              <span>Status</span>
+              <span>{translate("Limit")}</span>
+              <span>{translate("Reset")}</span>
+              <span>{translate("Used")}</span>
               <span>Access</span>
               <span>Created</span>
               <span className="text-right">Actions</span>
@@ -619,16 +640,11 @@ export default function ApiKeysPageClient() {
                 key={key.id}
                 apiKeyProp={key}
                 layout="grid"
-                revealed={visibleKeys.has(key.id)}
-                copied={copied}
-                copy={copy}
-                onToggleVisibility={toggleKeyVisibility}
+                onReveal={setRevealKey}
                 onEdit={handleEditKey}
                 onToggle={handleRowToggle}
                 onDelete={handleDeleteKey}
                 onResetUsage={handleResetUsageKey}
-                onAccessChange={handleUpdateKeyAccess}
-                onRequestRestrict={handleRequestRestrict}
                 onOpenAccess={(k) => setAccessDrawerId(k.id)}
               />
             ))}
@@ -639,22 +655,47 @@ export default function ApiKeysPageClient() {
                 key={key.id}
                 apiKeyProp={key}
                 layout="card"
-                revealed={visibleKeys.has(key.id)}
-                copied={copied}
-                copy={copy}
-                onToggleVisibility={toggleKeyVisibility}
+                onReveal={setRevealKey}
                 onEdit={handleEditKey}
                 onToggle={handleRowToggle}
                 onDelete={handleDeleteKey}
                 onResetUsage={handleResetUsageKey}
-                onAccessChange={handleUpdateKeyAccess}
-                onRequestRestrict={handleRequestRestrict}
                 onOpenAccess={(k) => setAccessDrawerId(k.id)}
               />
             ))}
           </div>
         </Card>
       )}
+
+      {/* Reveal modal: the only place the full key is shown, with copy + close */}
+      <Modal
+        isOpen={!!revealKey}
+        title={revealKey ? `${translate("Show API key")} · ${revealKey.name}` : ""}
+        onClose={() => setRevealKey(null)}
+        size="sm"
+      >
+        {revealKey && (
+          <div className="flex flex-col gap-4">
+            <code
+              className="block select-all break-all rounded-xl bg-black/[0.04] p-3 font-mono text-xs text-text-main dark:bg-white/[0.06]"
+            >
+              {revealKey.key}
+            </code>
+            <div className="flex gap-2">
+              <Button
+                icon={copied === revealKey.id ? "check" : "content_copy"}
+                onClick={() => copy(revealKey.key, revealKey.id)}
+                fullWidth
+              >
+                {copied === revealKey.id ? "Copied" : translate("Copy")}
+              </Button>
+              <Button variant="ghost" fullWidth onClick={() => setRevealKey(null)}>
+                {translate("Close")}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Access drawer: live key object derived from `keys` so edits show immediately */}
       <Drawer

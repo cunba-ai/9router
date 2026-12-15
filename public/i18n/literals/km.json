@@ -1501,5 +1501,7 @@
   "It will only be able to call the combos and models you add. Until you add one, it can call nothing.": "It will only be able to call the combos and models you add. Until you add one, it can call nothing.",
   "Reset usage": "Reset usage",
   "Usage for this key is counted from now on. Past requests stay in the usage history.": "Usage for this key is counted from now on. Past requests stay in the usage history.",
-  "Requester": "Requester"
+  "Requester": "Requester",
+  "Limit": "Limit",
+  "Used": "Used"
 }
